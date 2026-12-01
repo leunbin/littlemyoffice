@@ -68,15 +68,22 @@ export const DOCUMENT_STATION={
 export const TEAM_CENTERS = [-6,0,6];
 export const TEAM_BAYS=TEAM_CENTERS;
 export const TEAM_PREFERRED_FLOORS=[0,0,2,1,1,1,2,0];
-export function teamBaysForFloor(floor){return [...TEAM_BAYS.map(x=>({x,zOffset:0})),...(floor===1?[{x:12,zOffset:14}]:[])];}
+export function teamBaysForFloor(floor){
+  const extra=floor===0?[{x:12,zOffset:0}]:floor===1?[{x:12,zOffset:14}]:[];
+  return [...TEAM_BAYS.map(x=>({x,zOffset:0})),...extra];
+}
 export function allocateDepartments(departments){
-  const used=[0,0,0];
+  const bays=[0,1,2].map(teamBaysForFloor),used=bays.map(()=>new Set());
   return departments.map((department,index)=>{
-    if(!department.names?.length||department.names.length>TEAM_SEATS.length)throw new Error(`${department.name}: 팀 공간 한 칸은 팀장 포함 1~5명을 수용합니다.`);
     const preferred=department.floor??TEAM_PREFERRED_FLOORS[index];
-    const floor=Number.isInteger(preferred)&&preferred>=0&&preferred<3&&used[preferred]<teamBaysForFloor(preferred).length?preferred:used.findIndex((count,floor)=>count<teamBaysForFloor(floor).length);
-    if(floor<0)throw new Error('업무 공간 10개가 모두 사용 중입니다. 업무 층 또는 팀 공간을 확장해 주세요.');
-    return {dept:index,floor,...teamBaysForFloor(floor)[used[floor]++],capacity:TEAM_SEATS.length};
+    const floor=used[preferred]&&used[preferred].size<bays[preferred].length?preferred:used.findIndex((slots,floor)=>slots.size<bays[floor].length);
+    if(floor<0)throw new Error('모든 업무 공간이 사용 중입니다. 업무 층 또는 팀 공간을 확장해 주세요.');
+    const preferredBay=department.bay;
+    const slot=floor===preferred&&bays[floor][preferredBay]&&!used[floor].has(preferredBay)?preferredBay:bays[floor].findIndex((_,i)=>!used[floor].has(i));
+    const bay=bays[floor][slot],capacity=TEAM_SEATS.length;
+    if(!department.names?.length||department.names.length>capacity)throw new Error(`${department.name}: 이 업무 공간은 팀장 포함 ${capacity}명까지 수용합니다.`);
+    used[floor].add(slot);
+    return {dept:index,floor,...bay,capacity};
   });
 }
 export const ROOMS = [{x:-12,name:'회의실 A'},{x:-4,name:'회의실 B'},{x:4,name:'대표실'},{x:12,name:'탕비실'}];
@@ -92,7 +99,8 @@ export function elevatorLanding(floor,index=0){return [ENTRANCE_HALL.liftXs[inde
 export function elevatorQueuePoint(index,slot=0){return [ENTRANCE_HALL.liftXs[index]+(slot%4-1.5)*.6,-4.8+Math.floor(slot/4)*.65];}
 function hallAccessPath([x,z]){return z>1.5?[[ENTRANCE_HALL.accessX,z],[ENTRANCE_HALL.accessX,.2]]:[[x,.2]];}
 export const floorLevel=floor=>floor===3?-1:floor;
-export const LOBBY = {floor:0,dividerX:18,reception:[23,10],staff:[23,11.2],waiting:[23,8.4],delivery:[26,8.4],door:[18,.2],elevator:elevatorLanding(0),elevatorWall:elevatorDoor(0),loungeCenter:[23,4.6],loungeSpots:[[21.8,4.6],[23,4.6],[24.2,4.6]],welcome:[25.6,6.2]};
+export const LOBBY = {floor:0,dividerX:18,reception:[23,10],staff:[23,11.2],waiting:[23,8.4],delivery:[28.1,6.25],door:[18,.2],elevator:elevatorLanding(0),elevatorWall:elevatorDoor(0),loungeCenter:[23,4.6],loungeSpots:[[21.8,4.6],[23,4.6],[24.2,4.6]],welcome:[25.6,6.2]};
+export const LOBBY_DELIVERY={pickup:[[26,6.8],[26.65,6.8],[27.3,6.8],[27.95,6.8]],parcelStack:[26.85,5.45],supplyStack:[28.55,5.45]};
 export const ACTIVITY_VENUES={
  project:{name:'프로젝트룸',floor:1,spots:[[2,6],[3.3,6],[4.7,6],[6,6],[2.3,9.3],[5.7,9.3]]},
  strategy:{name:'STRATEGY LOUNGE',floor:2,spots:[[4.4,-7],[4.5,-6],[7.5,-6],[7.8,-8]]},
@@ -197,7 +205,8 @@ function accessPath([x,z],floor) {
   if(floor===LOBBY.floor&&Math.hypot(x-LOBBY.staff[0],z-LOBBY.staff[1])<0.4)return [[10.7,z],[10.7,0]];
   if(floor===LOBBY.floor&&x>=LOBBY.dividerX&&z<3)return [[x,0]];
   if(z < -1){
-    const cx=TEAM_CENTERS.reduce((a,b)=>Math.abs(b-x)<Math.abs(a-x)?b:a);
+    const bays=teamBaysForFloor(floor).filter(bay=>bay.zOffset===0);
+    const bay=bays.reduce((a,b)=>Math.abs(b.x-x)<Math.abs(a.x-x)?b:a),cx=bay.x;
     // Side aisles fit between the enlarged desktops and the thin dividing walls.
     const side=cx+(x<cx?-2.65:2.65);
     const seat=TEAM_SEATS.find(s=>Math.abs(z-s.offset[1])<.2&&Math.abs(x-cx-s.offset[0])<.85);

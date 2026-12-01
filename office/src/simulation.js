@@ -3,7 +3,7 @@ export {DEPTS,DEPARTMENT_LAYOUT,DEPT_FLOORS} from './departments.js';
 import {meetingSeatsForFloor,meetingRoomForFloor,meetingRoomName,pantryPositionForFloor,elevatorQueuePoint,floorLevel,ENTRANCE_HALL,elevatorLanding,STAFF_ROOM,CAFE,DIETITIAN_OFFICE,KITCHEN_WORKFLOWS,CAFETERIA,CAFETERIA_SEATS,STOCKROOM,DOCUMENT_STATION,TEAM_CENTERS,TEAM_SEATS,ROOM_SEATS,CEO_HOME,ENTRY,PANTRY_SPOTS,ROOMS,LOBBY,RESTROOMS,TOUR_STOPS,ACTIVITY_VENUES,pantrySpotsForFloor,planRoute} from './layout.js';
 export {ROOM_SEATS} from './layout.js';
 export const FLOOR_NAMES=['1F · 고객과 만나는 공간','2F · 제품을 만드는 공간','3F · 경영·회장실','B1 · 사내식당 · 커피숍'];
-import {LOADING_BAY,TRAY_RETURN,CAFE_OPEN_AT,CAFE_DINING_DOOR,CAFETERIA_CLEANING_SPOTS,CAFETERIA_STAFF_MEAL_SEATS,KITCHEN_DELIVERY_RECEIPT} from './layout.js';
+import {LOADING_BAY,LOBBY_DELIVERY,TRAY_RETURN,CAFE_OPEN_AT,CAFE_DINING_DOOR,CAFETERIA_CLEANING_SPOTS,CAFETERIA_STAFF_MEAL_SEATS,KITCHEN_DELIVERY_RECEIPT} from './layout.js';
 
 const FIRST_DELIVERY = -120;
 const LUNCH_SERVICE_AT=420;
@@ -227,7 +227,12 @@ export function makeSchedule(random=Math.random){
 export function getMeetingMembers(s,m){const members=s.employees.filter(e=>m.kind==='leadership'?e.role==='대표'||e.role==='팀장'&&(!m.departments||m.departments.includes(e.dept)):e.dept===m.dept);return m.kind==='leadership'?members.sort((a,b)=>Number(b.role==='대표')-Number(a.role==='대표')):members;}
 export function getMeetingName(m){return m.kind==='leadership'?`대표 · 팀장 회의${m.parts>1?` ${m.part}/${m.parts}`:''}`:`${DEPTS[m.dept].name} 정기 회의`;}
 export function createSimulation(random=Math.random){
-  const employees=DEPTS.flatMap((d,dept)=>d.names.map((name,seat)=>{const id=dept<7?dept*5+seat:dept===7?37+seat:1000+dept*100+seat,spec=TEAM_SEATS[seat===d.names.length-1?TEAM_SEATS.length-1:seat],bay=DEPARTMENT_LAYOUT[dept];if(!spec)throw new Error('Team capacity exceeded');return {id,name,dept,seat,floor:0,homeFloor:DEPT_FLOORS[dept],personality:['집중형','사교형','커피 애호가','꼼꼼함','멘토형'][id%5],energy:100,mood:'좋음',role:seat===d.names.length-1?'팀장':'팀원',home:[bay.x+spec.offset[0],spec.offset[1]+bay.zOffset],facing:spec.facing,appearance:appearanceFor(id),pos:[...ENTRY],visible:false,path:[],state:'퇴근',next:0};}));
+  const employees=DEPTS.flatMap((d,dept)=>d.names.map((name,seat)=>{
+   const id=dept<7?dept*5+seat:dept===7?37+seat:1000+dept*100+seat;
+   const bay=DEPARTMENT_LAYOUT[dept],lead=seat===d.names.length-1;
+   const spec=TEAM_SEATS[lead?TEAM_SEATS.length-1:seat];
+   return {id,name,dept,seat,floor:0,homeFloor:bay.floor,personality:['집중형','사교형','커피 애호가','꼼꼼함','멘토형'][id%5],energy:100,mood:'좋음',role:lead?'팀장':'팀원',home:[bay.x+spec.offset[0],spec.offset[1]+bay.zOffset],facing:spec.facing,appearance:appearanceFor(id),pos:[...ENTRY],visible:false,path:[],state:'퇴근',next:0};
+  }));
   employees.push({id:35,name:'이정우',dept:-1,floor:0,homeFloor:2,personality:'멘토형',energy:100,mood:'좋음',seat:0,role:'대표',home:[...CEO_HOME],facing:Math.PI,appearance:appearanceFor(35),pos:[...ENTRY],visible:false,path:[],state:'퇴근',next:0});
   employees.push(createReceptionist());
   for(let i=0;i<5;i++)employees.push({...createReceptionist(),id:42+i,name:['김영숙','박정희','이순자','최미경','정다영'][i],role:i===4?'영양사':'식당 아주머니',cafeteria:true,dept:-3,homeFloor:3,home:[...(i===4?DIETITIAN_OFFICE.seat:CAFETERIA.staffSpots[i])],facing:0,duties:['식재료 손질 · 전처리','밥 · 국 조리','반찬 조리 · 배식','식기 세척 · 조리실 위생','식단 작성 · 영양 분석 · 검수 · 위생 관리'][i],appearance:{...appearanceFor(42+i),top:'#fafbf5',trousers:'#d6ded8',style:2,accessory:1},state:'퇴근'});
@@ -600,11 +605,30 @@ export function loadSimulation(storage){
   s.employees=fresh.employees.map(canonical=>{
    const saved=data.employees.find(e=>e.id===canonical.id&&e.role===canonical.role);
    if(!saved&&canonical.cafe)return {...canonical,visible:false,state:'교대 출근 대기'};
-   if(!saved)return {...canonical,visible:s.mode==='working',floor:canonical.homeFloor,pos:[...canonical.home],state:s.mode==='working'?(canonical.stationary?'방문객 응대 대기':'회의실·비품 현황 확인 중'):'퇴근'};
+   if(!saved){
+    const state=canonical.stationary?'방문객 응대 대기':'업무 준비 중';
+    return {...canonical,visible:s.mode==='working',floor:canonical.homeFloor,pos:[...canonical.home],state:s.mode==='working'?state:'퇴근'};
+   }
    return {...canonical,...saved,name:!saved.name||/[?�]/.test(saved.name)?canonical.name:saved.name,home:[...canonical.home],facing:canonical.facing,homeFloor:canonical.homeFloor,dept:canonical.dept,stationary:!!canonical.stationary,cafeteria:!!canonical.cafeteria,cafe:!!canonical.cafe,shiftStart:canonical.shiftStart,shiftEnd:canonical.shiftEnd,barSlot:canonical.barSlot,duties:canonical.duties,appearance:canonical.cafeteria||canonical.cafe?canonical.appearance:saved.appearance,path:Array.isArray(saved.path)?saved.path:[]};
   });
   s.basementDeliveries=Array.isArray(data.basementDeliveries)?data.basementDeliveries:makeBasementDeliveries(s.time);
   s.deliveries=Array.isArray(data.deliveries)?data.deliveries:makeDeliveries(s);
+  const employeeIds=new Set(s.employees.map(e=>e.id));
+  const removedStaff=new Set(data.employees.filter(e=>e.dept>=0&&!employeeIds.has(e.id)).map(e=>e.id));
+  if(removedStaff.size){
+   if(s.lunch?.queue)s.lunch.queue=s.lunch.queue.filter(id=>!removedStaff.has(id));
+   for(const lift of s.elevators??[])lift.passengers=lift.passengers.filter(id=>!removedStaff.has(id));
+   for(const event of s.events)if(event.members)event.members=event.members.filter(id=>!removedStaff.has(id));
+   for(const delivery of s.deliveries){
+    if(delivery.kind!=='parcel'||!delivery.packages||['완료','취소'].includes(delivery.status))continue;
+    const recipients=new Set(delivery.packages.map(pack=>pack.recipient));
+    for(const pack of delivery.packages.filter(p=>p.status!=='완료'&&removedStaff.has(p.recipient))){
+     const replacement=s.employees.find(e=>e.dept>=0&&e.dept!==7&&!recipients.has(e.id));
+     if(!replacement)continue;
+     recipients.add(replacement.id);pack.recipient=replacement.id;
+    }
+   }
+  }
   s.visitors=Array.isArray(data.visitors)?data.visitors:[];s.projects=Array.isArray(data.projects)?data.projects:[];s.logs=Array.isArray(data.logs)?data.logs.filter(log=>!/[?�]/.test(log.message)):[];
   s.clientMeetings=Array.isArray(data.clientMeetings)?data.clientMeetings:makeClientMeetings(s);
   for(const m of s.clientMeetings){
@@ -654,11 +678,27 @@ export function loadSimulation(storage){
     }
    }
   }
-  if(s.mode==='working')for(const d of s.deliveries.filter(d=>d.kind==='parcel'&&d.status==='배달 중'))for(const pack of d.packages||[]){
-   const recipient=s.employees.find(e=>e.id===pack.recipient),worker=s.employees.find(e=>e.id===pack.worker);
-   if(recipient?.assignment===d.id){recipient.assignment=null;recipient.state='자리로 이동 중';route(recipient,recipient.home);}
-   if(pack.status==='이동 중'&&worker&&recipient)route(worker,[recipient.home[0]+.6,recipient.home[1]],recipient.homeFloor);
+  if(s.mode==='working')for(const d of s.deliveries.filter(d=>d.kind==='parcel')){
+   if(d.status==='완료'&&!d.members?.length&&d.packages?.length){
+    d.status='경영지원팀 호출 중';d.notifiedAt=s.time-4;d.ended=null;
+    d.receivedCount=d.packages.length;
+    for(const pack of d.packages){pack.status='대기';delete pack.deliveredAt;}
+   }
+   if(d.status!=='배달 중')continue;
+   d.receivedCount=d.packages.filter(pack=>pack.status==='대기').length;
+   for(const pack of d.packages.filter(p=>p.status==='이동 중')){
+    const worker=s.employees.find(e=>e.id===pack.worker),recipient=s.employees.find(e=>e.id===pack.recipient);
+    if(worker&&recipient)route(worker,[recipient.home[0]+.6,recipient.home[1]],recipient.homeFloor);
+   }
   }
+  if(s.mode==='working')for(const d of s.deliveries.filter(d=>d.status==='물품 인수 중'))(d.members||[]).forEach((id,i)=>{
+   const worker=s.employees.find(e=>e.id===id),target=LOBBY_DELIVERY.pickup[i];
+   if(!worker||!target)return;
+   const destination=worker.path.at(-1)??worker.pos;
+   if(Math.hypot(destination[0]-target[0],destination[1]-target[1])>.1){
+    worker.state='라운지에 놓인 배송 물품 인수하러 이동 중';route(worker,target,0);
+   }
+  });
   if(data.layoutVersion!==22){
    const oldLeadership=s.schedule.filter(meeting=>meeting.kind==='leadership');
    const pending=oldLeadership.filter(meeting=>!['done','cancelled'].includes(meeting.status));
@@ -747,17 +787,45 @@ export function loadSimulation(storage){
    if(ceo?.visible&&ceo.floor===2&&!ceo.assignment&&!ceo.meetingKind){ceo.state='회장실로 복귀 중';route(ceo,CEO_HOME,2);}
   }
   if(s.mode==='working'){
-   for(const [dept,bay] of DEPARTMENT_LAYOUT.entries()){
-    if(s.schedule.some(meeting=>meeting.kind==='team'&&meeting.dept===dept))continue;
+   for(const [dept,{floor}] of DEPARTMENT_LAYOUT.entries()){
+    const existing=s.schedule.find(meeting=>meeting.kind==='team'&&meeting.dept===dept);
+    if(existing){
+     if(existing.floor!==floor){
+      if(existing.status==='waiting'){existing.floor=floor;existing.room=floor===2?0:dept%2;}
+     }
+     continue;
+    }
     const teamMeetings=s.schedule.filter(meeting=>meeting.kind==='team');
-    s.schedule.push({id:`team-${dept}`,kind:'team',dept,room:bay.floor===2?0:dept%2,floor:bay.floor,round:teamMeetings.length,at:Math.max(s.time+120,...teamMeetings.map(meeting=>meeting.at+120)),status:'waiting',started:null,ended:null});
+    s.schedule.push({id:`team-${dept}`,kind:'team',dept,room:floor===2?0:dept%2,floor,round:teamMeetings.length,at:Math.max(s.time+120,...teamMeetings.map(meeting=>meeting.at+120)),status:'waiting',started:null,ended:null});
    }
    s.schedule.filter(meeting=>meeting.kind==='leadership').forEach((meeting,index)=>{
     if(meeting.status==='waiting'){
+     meeting.departments=leadershipRounds()[index]?.departments??meeting.departments;
      meeting.round=DEPTS.length+index;
      meeting.at=Math.max(meeting.at,...s.schedule.filter(other=>other.kind==='team').map(other=>other.at+120*(index+1)));
     }
    });
+   for(const e of s.employees.filter(person=>person.dept>=0)){
+    const previous=data.employees.find(person=>person.id===e.id);
+    if(!previous){
+     if(s.lunch&&s.lunch.status!=='done'){
+      e.assignment='lunch';e.lunchStep='arriving';e.state='사내식당으로 이동 중';route(e,[15.5,-1],CAFETERIA.floor);
+     }
+     continue;
+    }
+    if(!previous.home||previous.home[0]===e.home[0]&&previous.home[1]===e.home[1])continue;
+    const wasHome=point=>point&&Math.hypot(point[0]-previous.home[0],point[1]-previous.home[1])<.05;
+    const lunchResume=s.lunch?.saved?.find(person=>person.id===e.id);
+    for(const resume of [lunchResume,e.coffeeVisit?.saved]){
+     if(!resume)continue;
+     if(resume.floor===e.homeFloor&&wasHome(resume.pos))resume.pos=[...e.home];
+     const last=resume.path?.at(-1);
+     if(wasHome(last))resume.path[resume.path.length-1]=[...e.home,...last.slice(2)];
+    }
+    const ride=e.elevatorRide?.redirect;
+    if(wasHome(ride?.target??e.liftRequest?.target??e.path.at(-1)))route(e,e.home,e.homeFloor);
+    else if(e.visible&&e.floor===e.homeFloor&&!e.path.length&&wasHome(e.pos))e.pos=[...e.home];
+   }
   }
   for(const e of s.employees.filter(person=>person.lunchStep==='return-tray')){
    const target=TRAY_RETURN[e.trayReturnStep];
@@ -839,15 +907,22 @@ function tickDeliveries(s,free){
   let driver=s.visitors.find(v=>v.id===d.driver);
   if(driver&&['기사 도착 중','수령 확인 중','도장 확인 중'].includes(d.status)){
    const target=driver.path.at(-1)??driver.pos;
-   if(Math.hypot(target[0]-LOBBY.delivery[0],target[1]-LOBBY.delivery[1])>.1)route(driver,LOBBY.delivery,0);
+   if(Math.hypot(target[0]-LOBBY.delivery[0],target[1]-LOBBY.delivery[1])>.1){
+    driver.state=`${d.count}개 배송 · 라운지로 이동 중`;route(driver,LOBBY.delivery,0);
+   }
   }
   const release=e=>{e.assignment=null;e.carrying=null;e.state='자리로 이동 중';route(e,e.home);};
   if(d.status==='예정'&&s.time>=d.at){
-   d.driver=d.kind==='parcel'?300:301;driver={id:d.driver,name:d.kind==='parcel'?'CJ대한통운 기사':'식료품·비품 배송 기사',dept:-3,role:'배송 기사',floor:0,homeFloor:0,home:[...ENTRY],pos:[...ENTRY],path:[],visible:true,appearance:{...appearanceFor(d.driver),top:'#35699b'},state:`${d.count}개 배송 · 데스크 앞 이동 중`,carrying:d.count};s.visitors.push(driver);route(driver,LOBBY.delivery,0);d.status='기사 도착 중';log(s,`${d.name} · 배송 기사 방문`);
+   d.driver=d.kind==='parcel'?300:301;driver={id:d.driver,name:d.kind==='parcel'?'CJ대한통운 기사':'식료품·비품 배송 기사',dept:-3,role:'배송 기사',floor:0,homeFloor:0,home:[...ENTRY],pos:[...ENTRY],path:[],visible:true,appearance:{...appearanceFor(d.driver),top:'#35699b'},state:`${d.count}개 배송 · 라운지로 이동 중`,carrying:d.count};s.visitors.push(driver);route(driver,LOBBY.delivery,0);d.status='기사 도착 중';log(s,`${d.name} · 배송 기사 방문`);
   }
   if(d.status==='기사 도착 중'&&!driver.path.length&&desk.visible&&!desk.assignment&&!desk.path.length&&Math.hypot(desk.pos[0]-LOBBY.staff[0],desk.pos[1]-LOBBY.staff[1])<.1&&s.time>=(desk.contactUntil||0)){desk.assignment=d.id;desk.state='데스크에서 배송 수량 확인 중';d.status='수령 확인 중';}
   if(d.status==='수령 확인 중'&&!desk.path.length){desk.state='배송 수량 확인 · 수령 도장 찍는 중';d.stampedAt=s.time;d.status='도장 확인 중';}
-  if(d.status==='도장 확인 중'&&s.time-d.stampedAt>=4){driver.carrying=null;driver.state='퇴장 중';route(driver,ENTRY,0);d.receivedCount=d.count;desk.state='경영지원팀에 입고 연락 중';desk.contactUntil=s.time+4;d.status='경영지원팀 호출 중';d.notifiedAt=s.time;log(s,`서지은 · ${d.count}개 수령 도장 확인 후 경영지원팀 연락`);}
+  if(d.status==='도장 확인 중'&&s.time-d.stampedAt>=4){
+   driver.carrying=null;driver.state='퇴장 중';route(driver,ENTRY,0);
+   d.receivedCount=d.count;desk.state='경영지원팀에 입고 연락 중';desk.contactUntil=s.time+4;
+   d.status='경영지원팀 호출 중';d.notifiedAt=s.time;
+   log(s,`서지은 · 라운지에 도착한 ${d.count}개 수령 확인 후 경영지원팀 연락`);
+  }
   if(d.status==='경영지원팀 호출 중'&&s.time-d.notifiedAt>=4){
    if(desk.assignment===d.id){desk.assignment=null;desk.state='방문객 응대 대기';}
    const needed=d.kind==='parcel'?2:4;
@@ -859,22 +934,46 @@ function tickDeliveries(s,free){
    }
    const team=s.employees.filter(e=>e.dept===7&&e.role==='팀원'&&free(e)).sort((a,b)=>Number(atDesk(b))-Number(atDesk(a)));
    if(team.length<needed){d.waitReason=`경영지원팀 ${needed}명의 기존 일정 종료 대기`;continue;}
-   d.members=team.slice(0,needed).map(e=>e.id);d.waitReason='';d.status='물품 인수 중';d.members.forEach((id,i)=>{const e=s.employees.find(e=>e.id===id);if(atDesk(e))log(s,`${e.name} · 자리 업무 마무리 후 배송 처리`);e.assignment=d.id;e.state='데스크 앞 배송 물품 인수하러 이동 중';route(e,[11.3+i*.65,-2.3],0);});
+   d.members=team.slice(0,needed).map(e=>e.id);d.waitReason='';d.status='물품 인수 중';d.members.forEach((id,i)=>{const e=s.employees.find(e=>e.id===id);if(atDesk(e))log(s,`${e.name} · 자리 업무 마무리 후 배송 처리`);e.assignment=d.id;e.state='라운지에 놓인 배송 물품 인수하러 이동 중';route(e,LOBBY_DELIVERY.pickup[i],0);});
   }
   if(d.status==='물품 인수 중'&&workers.length&&workers.every(e=>!e.path.length)){
-   d.receivedCount=0;d.status='배달 중';
+   d.status='배달 중';
    if(d.kind==='parcel'){
-    const pool=s.employees.filter(e=>!e.stationary&&e.dept!==7);for(let i=pool.length-1;i>0;i--){const j=Math.floor(s.random()*(i+1));[pool[i],pool[j]]=[pool[j],pool[i]];}
-    d.packages=pool.slice(0,d.count).map((e,i)=>({recipient:e.id,worker:workers[i%2].id,status:'대기'}));
-   }else workers.forEach((e,i)=>{e.carrying=i===3?'\uC601\uC218\uC99D':'\uC2DD\uB8CC\uD488\u00B7\uBE44\uD488';e.state=i===3?'\uD68C\uACC4\uD300\uC5D0 \uC601\uC218\uC99D \uC804\uB2EC\uD558\uB7EC \uC774\uB3D9 \uC911':`${i+1}\uCE35 \uD0D5\uBE44\uC2E4 \uBCF4\uCDA9\uD558\uB7EC \uC774\uB3D9 \uC911`;route(e,i===3?receiptDestination(s,d):pantrySpotsForFloor(i)[0],i===3?2:i);});
+    if(!d.packages){
+     const recipients=s.employees.filter(e=>!e.stationary&&e.dept!==7);
+     for(let i=recipients.length-1;i>0;i--){const j=Math.floor(s.random()*(i+1));[recipients[i],recipients[j]]=[recipients[j],recipients[i]];}
+     d.packages=recipients.slice(0,d.count).map(e=>({recipient:e.id,status:'대기'}));
+    }
+    d.packages.forEach((pack,i)=>{pack.worker=workers[i%workers.length].id;});
+    d.receivedCount=d.packages.filter(pack=>pack.status==='대기').length;
+   }else{
+    d.receivedCount=0;
+    workers.forEach((e,i)=>{e.carrying=i===3?'\uC601\uC218\uC99D':'\uC2DD\uB8CC\uD488\u00B7\uBE44\uD488';e.state=i===3?'\uD68C\uACC4\uD300\uC5D0 \uC601\uC218\uC99D \uC804\uB2EC\uD558\uB7EC \uC774\uB3D9 \uC911':`${i+1}\uCE35 \uD0D5\uBE44\uC2E4 \uBCF4\uCDA9\uD558\uB7EC \uC774\uB3D9 \uC911`;route(e,i===3?receiptDestination(s,d):pantrySpotsForFloor(i)[0],i===3?2:i);});
+   }
   }
   if(d.status!=='배달 중')continue;
   if(d.kind==='parcel'){
-   for(const e of workers){const pack=d.packages.find(p=>p.worker===e.id&&p.status!=='완료');if(!pack){if(e.assignment===d.id)release(e);continue;}const recipient=s.employees.find(p=>p.id===pack.recipient);
-    if(pack.status==='대기'){pack.status='이동 중';e.carrying='택배';e.state=`${recipient.name} 자리에 택배 놓으러 이동 중`;route(e,[recipient.home[0]+.6,recipient.home[1]],recipient.homeFloor);}
-    else if(!e.path.length){pack.status='완료';pack.deliveredAt=s.time;e.carrying=null;log(s,`${e.name} · ${recipient.name} 자리에 택배 놓기 완료`);}
+   workers.forEach((e,i)=>{
+    if(e.assignment!==d.id||e.path.length||e.elevatorRide)return;
+    const pack=d.packages.find(p=>p.worker===e.id&&p.status!=='완료');
+    if(!pack){release(e);return;}
+    const recipient=s.employees.find(p=>p.id===pack.recipient);
+    if(pack.status==='이동 중'){
+     pack.status='완료';pack.deliveredAt=s.time;e.carrying=null;
+     log(s,`${e.name} · ${recipient.name} 자리에 택배 전달 완료`);
+     return;
+    }
+    const pickup=LOBBY_DELIVERY.pickup[i];
+    if(e.floor!==0||Math.hypot(e.pos[0]-pickup[0],e.pos[1]-pickup[1])>.1){
+     e.state='다음 택배를 받으러 라운지로 이동 중';route(e,pickup,0);return;
+    }
+    pack.status='이동 중';d.receivedCount--;e.carrying='택배';
+    e.state=`${recipient.name} 자리에 택배 전달하러 이동 중`;
+    route(e,[recipient.home[0]+.6,recipient.home[1]],recipient.homeFloor);
+   });
+   if(d.packages.every(pack=>pack.status==='완료')){
+    workers.filter(e=>e.assignment===d.id).forEach(release);d.status='완료';
    }
-   if(d.packages.every(p=>p.status==='완료')){workers.forEach(release);d.status='완료';}
   }else{
    workers.forEach((e,i)=>{
     if(e.assignment!==d.id||e.path.length)return;

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import {remodelOffice} from './interiors.js';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {DEPTS,DEPARTMENT_LAYOUT,DEPT_FLOORS,FLOOR_NAMES} from './simulation.js';
-import {LOADING_BAY,TRAY_RETURN,DINING_LOUNGE,CAFE_BAR,CAFE_STOCKROOM,CAFE_DINING_DOOR,cafeteriaSeatTable,CAFETERIA_STAFF_MEAL_SEATS,KITCHEN_DELIVERY_RECEIPT} from './layout.js';
+import {LOADING_BAY,LOBBY_DELIVERY,TRAY_RETURN,DINING_LOUNGE,CAFE_BAR,CAFE_STOCKROOM,CAFE_DINING_DOOR,cafeteriaSeatTable,CAFETERIA_STAFF_MEAL_SEATS,KITCHEN_DELIVERY_RECEIPT} from './layout.js';
 import {BOARDROOM,BOARDROOM_SEATS,CHAIRMAN_OFFICE,CEO_HOME,PANTRY_ROOM,pantryPositionForFloor,floorLevel,elevatorDoor,elevatorQueuePoint,ENTRANCE_HALL,STOCKROOM,STAFF_ROOM,CAFE,DIETITIAN_OFFICE,CAFETERIA,CAFETERIA_SEATS,TEAM_CENTERS,TEAM_SEATS,ROOM_SEATS,ROOMS,LOBBY,RESTROOMS,ENTRY} from './layout.js';
 
 export function createOffice(canvas,sim,onSelect){
@@ -99,7 +99,10 @@ export function createOffice(canvas,sim,onSelect){
   box(0,1.5,-13,36,3,0.2,'#faf3f1');box(-18,0.7,0,0.2,1.4,26,'#f8eeed');
   TEAM_CENTERS.forEach(x=>{box(x,1.75,-12.85,4.5,1.7,0.07,'#d4cbdc');box(x,1.75,-12.78,0.05,1.7,0.04,'#f9f4f2');});
   const departmentObjects=[];
-  DEPTS.forEach((dept,i)=>{const before=new Set(scene.children);const x=sim.employees.find(e=>e.dept===i&&e.role==='팀장').home[0],offset=DEPARTMENT_LAYOUT[i].zOffset;
+  DEPTS.forEach((dept,i)=>{const before=new Set(scene.children);const {x,zOffset:offset,floor}=DEPARTMENT_LAYOUT[i];
+    if(floor===0&&!TEAM_CENTERS.includes(x)){
+      box(x,1.75,-12.85,4.5,1.7,0.07,'#d4cbdc');box(x,1.75,-12.78,0.05,1.7,0.04,'#f9f4f2');
+    }
     box(x,.23,-7.5+offset,5.6,.04,10,'#d7dbd0');
     // A ceiling-hung department sign above the entrance.
     [-1,1].forEach(side=>box(x+side*1.05,3.65,-2.3+offset,.035,1.1,.035,'#707974'));
@@ -309,6 +312,8 @@ export function createOffice(canvas,sim,onSelect){
   }
   for(let floor=0;floor<3;floor++){const before=new Set(scene.children);
     if(floor===0){
+      box(9,.72,-7.65,.1,1.44,9.65,'#879991');
+      box(9,1.47,-7.65,.14,.07,9.73,'#c0cbc0');
       label('STAFF SUPPORT',13,.4,1.6,'#7e8e80',.5);
       // Stockroom beside the first-floor pantry, with access from the shared aisle.
       const stock=STOCKROOM.bounds,stockX=(stock.left+stock.right)/2,stockZ=(stock.front+stock.back)/2;
@@ -954,11 +959,18 @@ export function createOffice(canvas,sim,onSelect){
     const bubble=speech(e);group.add(bubble.sprite);group.traverse(o=>o.userData.employee=e);scene.add(group);return {group,body,legs,arms,bubble,cargo,foldedCargo,receipt,cart,mealTray,mealFoods,kitchenTools,uniformParts,torso,coffeeCup,employee:e};
   }
   const avatars=sim.employees.map(makeAvatar);
-  const receivedParcels=new THREE.Group();scene.add(receivedParcels);
+  const loungeDeliveries=[
+    {kind:'parcel',position:LOBBY_DELIVERY.parcelStack,capacity:5},
+    {kind:'supplies',position:LOBBY_DELIVERY.supplyStack,capacity:3},
+  ];
   const deskParcels=new Map();
-  for(let i=0;i<5;i++){
-    const x=15.3+(i%2)*.72,y=.48+Math.floor(i/2)*.57,z=-3;
-    box(x,y,z,.68,.55,.58,'#c59c70',receivedParcels);box(x,y+.28,z,.12,.02,.58,'#e7d2ad',receivedParcels);
+  for(const delivery of loungeDeliveries){
+    const group=new THREE.Group();scene.add(group);delivery.group=group;
+    const [stackX,z]=delivery.position;
+    for(let i=0;i<delivery.capacity;i++){
+      const x=stackX+(i%2)*.72,y=.48+Math.floor(i/2)*.57;
+      box(x,y,z,.68,.55,.58,'#c59c70',group);box(x,y+.28,z,.12,.02,.58,'#e7d2ad',group);
+    }
   }
   let tracked=null;
   const previousTarget=new THREE.Vector3();
@@ -972,19 +984,28 @@ export function createOffice(canvas,sim,onSelect){
     for(const e of sim.visitors)if(!avatars.some(a=>a.employee===e))avatars.push(makeAvatar(e));
     for(let i=avatars.length-1;i>=0;i--)if(!sim.employees.includes(avatars[i].employee)&&!sim.visitors.includes(avatars[i].employee)){const removed=avatars.splice(i,1)[0];scene.remove(removed.group);removed.group.traverse(o=>{o.geometry?.dispose();if(o.material?.map){o.material.map.dispose();o.material.dispose();}});}
     const overview=!!sim.buildingOverview;
-    const deliveredPackages=(sim.deliveries||[]).flatMap(d=>d.packages||[]).filter(p=>p.status==='완료');
-    for(const [pack,prop] of deskParcels)if(!deliveredPackages.includes(pack)){scene.remove(prop.group);prop.group.traverse(o=>o.geometry?.dispose());deskParcels.delete(pack);}
-    for(const pack of deliveredPackages){
-      const recipient=sim.employees.find(e=>e.id===pack.recipient);if(!recipient)continue;
+    for(const {kind,group} of loungeDeliveries){
+      const delivery=sim.deliveries?.find(d=>d.kind===kind);
+      const count=delivery?.receivedCount??0;
+      group.visible=count>0&&(overview||sim.activeFloor===LOBBY.floor);
+      group.children.forEach((object,index)=>object.visible=Math.floor(index/2)<count);
+    }
+    const delivered=sim.deliveries?.find(d=>d.kind==='parcel')?.packages?.filter(pack=>pack.status==='완료'&&pack.worker!=null)??[];
+    for(const [pack,group] of deskParcels)if(!delivered.includes(pack)){
+      scene.remove(group);group.traverse(o=>o.geometry?.dispose());deskParcels.delete(pack);
+    }
+    for(const pack of delivered){
+      const recipient=sim.employees.find(e=>e.id===pack.recipient);
+      if(!recipient)continue;
       if(!deskParcels.has(pack)){
         const group=new THREE.Group();scene.add(group);
         box(0,0,0,.68,.55,.58,'#c59c70',group);box(0,.28,0,.12,.02,.58,'#e7d2ad',group);
-        deskParcels.set(pack,{group});
+        deskParcels.set(pack,group);
       }
-      const {group}=deskParcels.get(pack);group.position.set(recipient.home[0]-.48,1.25+(overview?recipient.homeFloor*11:0),recipient.home[1]+Math.cos(recipient.facing)*.75);group.visible=overview||sim.activeFloor===recipient.homeFloor;
+      const group=deskParcels.get(pack);
+      group.position.set(recipient.home[0]-.48,1.25+(overview?floorY(recipient.homeFloor):0),recipient.home[1]+Math.cos(recipient.facing)*.75);
+      group.visible=overview||sim.activeFloor===recipient.homeFloor;
     }
-    const receivedCount=(sim.deliveries||[]).reduce((sum,d)=>sum+(d.receivedCount||0),0);
-    receivedParcels.visible=receivedCount>0&&(overview||sim.activeFloor===0);receivedParcels.children.forEach((o,index)=>o.visible=Math.floor(index/2)<receivedCount);
     if(overview!==overviewWasActive){overviewWasActive=overview;if(overview)sim.followId=null;controls.maxDistance=overview?130:85;controls.target.set(6,overview?11:0,0);camera.position.set(...(overview?[48,52,65]:initial));}
     overviewTitles.forEach(sprite=>sprite.visible=overview);overviewFloors.forEach(group=>group.visible=overview);sharedObjects.forEach(o=>o.visible=!overview&&sim.activeFloor!==3);
     const followed=[...sim.employees,...sim.visitors].find(e=>e.id===sim.followId&&e.visible);
