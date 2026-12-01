@@ -6,7 +6,6 @@ import {meetingRoomName} from './layout.js';
 import './style.css';
 
 const sim = loadSimulation() || createSimulation();
-const elapsed = t => `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 const meetingStates = {waiting: '예정', gathering: '이동 중', active: '진행 중', done: '완료', cancelled: '취소'};
 const directorColor = '#98718c';
 const floorLabel=floor=>floor===3?'B1':`${floor+1}F`;
@@ -158,7 +157,7 @@ function App() {
             <h2>{building?'우리 회사 · 전체 4개 층':FLOOR_NAMES[sim.activeFloor]}</h2>
             <span>직원 <strong>{present}/{sim.employees.length}명</strong></span>
             <span>회의실 <strong>{occupied+(sim.activeFloor===0&&sim.interviews.some(m=>['안내 중','면접 준비','면접 중'].includes(m.status))?1:0)}/2</strong></span>
-            <span className="elapsed">경과 <strong>{elapsed(sim.time)}</strong></span>
+            <span className="elapsed">시각 <strong>{businessTime(sim.time)}</strong></span>
           </div>
           <div className="view-actions">
             <button className="text-button" disabled={!!error} onClick={() => scene.current?.reset()}><Icon type="reset"/>시점 초기화</button>
@@ -232,7 +231,7 @@ function App() {
         </div>}
 
         </div>
-        {sim.logs.length > 0 && <section className="activity" aria-label="최근 활동"><h3>최근 활동</h3>{sim.logs.slice(0, 3).map((log, i) => <div key={`${log.time}-${i}`}><time>{elapsed(log.time)}</time><p>{log.message}</p></div>)}</section>}
+        {sim.logs.length > 0 && <section className="activity" aria-label="최근 활동"><h3>최근 활동</h3>{sim.logs.slice(0, 3).map((log, i) => <div key={`${log.time}-${i}`}><time>{businessTime(log.time)}</time><p>{log.message}</p></div>)}</section>}
       </aside>
     </div>
   </main>;
@@ -259,8 +258,13 @@ function BusinessPanel({sim,onSelect,tab,setTab}){
  <div key={tab} className={`pc-content${['schedule','people'].includes(tab)?' is-hidden':''}`}>
 
 
- {tab==='events'&&<article><strong>사내 커피숍 · 교대 및 주문</strong><p>점장 09:00 출근 · 알바 2명 09:00 출근</p><p>13:00 / 14:00 알바 1명씩 교대</p><p>지금 근무: {sim.employees.filter(e=>e.cafe&&e.visible&&!e.shiftEnded).map(e=>e.name).join(' · ')||'출근 전'}</p>{(sim.cafe?.sales||[]).slice(0,5).map((sale,i)=><p key={i}>{businessTime(sale.time)} · {sim.employees.find(e=>e.id===sale.customer)?.name} · {sale.drink}</p>)}</article>}
- {tab==='events'&&sim.cafeteriaRecord&&<article><strong>사내식당 오후 업무</strong><p>조리원: 배식 종료 후 청소 · 15:00 퇴근</p><p>영양사 음식 예산 영수증: {sim.cafeteriaRecord.receiptStatus}{sim.cafeteriaRecord.receiptHandedAt!=null&&' · '+businessTime(sim.cafeteriaRecord.receiptHandedAt)}</p><p>다음 날 배식표: {sim.cafeteriaRecord.menuStatus}</p></article>}
+ {tab==='events'&&(sim.basementDeliveries??[]).map(d=><article key={d.id}>
+  <strong>{businessTime(d.at)} · {d.name}</strong>
+  <p>지하 1층 하역장 · {d.status} · 입고 {d.boxes.filter(box=>box==='stored').length}/{d.boxes.length}상자{d.groups&&' · '+d.groups.map(group=>group.length+'개').join(' / ')}</p>
+  <div className="people-chips">{d.drivers.map(id=>sim.visitors.find(e=>e.id===id&&e.visible)).filter(Boolean).map(e=><button key={e.id} onClick={()=>onSelect(e.id)}>{e.name}</button>)}</div>
+ </article>)}
+ {tab==='events'&&<article><strong>사내 커피숍 · 교대 및 주문</strong><p>10:00 오픈 · 점장과 알바 2명 09:00 출근</p><p>13:00 / 14:00 알바 1명씩 교대</p><p>지금 근무: {sim.employees.filter(e=>e.cafe&&e.visible&&!e.shiftEnded).map(e=>e.name).join(' · ')||'출근 전'}</p>{(sim.cafe?.sales||[]).slice(0,5).map((sale,i)=><p key={i}>{businessTime(sale.time)} · {sim.employees.find(e=>e.id===sale.customer)?.name} · {sale.drink}</p>)}</article>}
+ {tab==='events'&&sim.cafeteriaRecord&&<article><strong>사내식당 업무</strong><p>조리원: 12:00 점심 · 배식 후 청소 · 14:30 환복 및 휴식 · 15:00 퇴근</p><p>영양사 음식 예산 영수증: {sim.cafeteriaRecord.receiptStatus}{sim.cafeteriaRecord.receiptHandedAt!=null&&' · '+businessTime(sim.cafeteriaRecord.receiptHandedAt)}</p><p>다음 날 배식표: {sim.cafeteriaRecord.menuStatus}</p></article>}
  {tab==='events'&&(sim.internalMail||[]).filter(m=>m.day===sim.day).map(m=><article key={m.id}><strong>영양사 → 경영지원팀 · {m.subject}</strong><p>{businessTime(m.time)} · 메일 공유 완료</p><p>{m.body}</p></article>)}
  {tab==='overview'&&<><div className="pc-stats"><span>직원<strong>{sim.employees.filter(e=>e.visible).length} / {sim.employees.length}</strong></span><span>오늘 면접<strong>{sim.interviews.filter(m=>m.status==='완료').length} / {sim.interviews.length}</strong></span></div><h3>지금 진행 중인 업무</h3>{sim.schedule.filter(m=>['active','gathering'].includes(m.status)).map(m=><article key={m.id}><strong>{getMeetingName(m)} · {states[m.status]}</strong><p>{m.floor+1}층 {meetingRoomName(m.floor,m.room)}</p><div className="people-chips">{getMeetingMembers(sim,m).map(e=><button key={e.id} onClick={()=>onSelect(e.id)}>{e.name}</button>)}</div></article>)}{sim.interviews.filter(m=>!['예정','완료','취소'].includes(m.status)).map(m=><article key={m.id}><strong>{m.name} · {m.status}</strong><p>{DEPTS[m.dept].name} 지원 · 1층 회의실 A</p><button onClick={()=>onSelect(m.visitor)}>지원자 따라가기</button></article>)}{sim.clientMeetings.filter(m=>!['예정','완료','취소'].includes(m.status)).map(m=><ClientMeetingCard key={m.id} meeting={m} sim={sim} onSelect={onSelect}/>)}<h3>안내 데스크</h3>{sim.employees.filter(e=>e.stationary&&!e.cafeteria&&!e.cafe).map(e=><button className="work-row" key={e.id} onClick={()=>onSelect(e.id)}><strong>{e.name} · 상주 안내 담당</strong><small>{e.state}</small></button>)}<h3>사내 커피숍</h3>{sim.employees.filter(e=>e.cafe).map(e=><button className="work-row" key={e.id} onClick={()=>onSelect(e.id)}><strong>{e.name} · {e.role}</strong><small>{businessTime(e.shiftStart)} 출근{e.shiftEnd!=null?' · '+businessTime(e.shiftEnd)+' 교대 퇴근':''} · {e.state}</small></button>)}<h3>사내식당 담당</h3>{sim.employees.filter(e=>e.cafeteria).map(e=><button className="work-row" key={e.id} onClick={()=>onSelect(e.id)}><strong>{e.name} · {e.role}</strong><small>{e.duties} · {e.state}</small></button>)}<h3>경영지원팀 업무</h3><p>회의실 배정 확인 · 재고·발주 · 시설 점검 · 택배 전달 · 탕비실 보충 · 영수증 전달</p>{sim.employees.filter(e=>e.dept===7).map(e=><button className="work-row" key={e.id} onClick={()=>onSelect(e.id)}><strong>{e.name}</strong><small>{e.state}</small></button>)}<h3>인사팀 업무</h3>{sim.employees.filter(e=>e.dept===1).map(e=><button className="work-row" key={e.id} onClick={()=>onSelect(e.id)}><strong>{e.name}</strong><small>{e.state}</small></button>)}</>}
  {tab==='hiring'&&<><p className="pc-help">매일 1~3건 · 방문객 안내 후 대표·인사팀장·채용 부서 팀장이 면접합니다. 인사팀이 먼저 마중 나오고, 면접관은 기존 일정을 마친 뒤 합류합니다.</p>{sim.interviews.length===0&&<p>출근하면 오늘의 면접이 배정됩니다.</p>}{sim.interviews.map(m=><article key={m.id}><div className="article-top"><strong>{m.name} · {DEPTS[m.dept].name}</strong><span>{m.status}</span></div><p>{businessTime(m.at)} 예약 · 1층 회의실 A</p>{m.notifiedAt!=null&&<p>안내 데스크 접수 · {businessTime(m.notifiedAt)} 인사팀 연락 완료</p>}{m.waitReason&&<p className="interview-wait">{m.waitReason}</p>}<details><summary>가상 지원자 이력서</summary><p>{m.experience}</p><p>{m.skills}</p><p>지원 동기: 팀과 함께 제품을 개선하고 싶습니다.</p></details><p>면접관: 대표 · 인사팀장 · {DEPTS[m.dept].name} 팀장</p>{m.escort!=null&&<button onClick={()=>onSelect(m.escort)}>안내 담당자 따라가기</button>}{m.visitor!=null&&<button disabled={!sim.visitors.find(v=>v.id===m.visitor)?.visible} onClick={()=>onSelect(m.visitor)}>지원자 따라가기</button>}{m.result&&<p>{m.result}</p>}</article>)}</>}

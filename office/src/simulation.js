@@ -3,6 +3,213 @@ export {DEPTS,DEPARTMENT_LAYOUT,DEPT_FLOORS} from './departments.js';
 import {meetingSeatsForFloor,meetingRoomForFloor,meetingRoomName,pantryPositionForFloor,elevatorQueuePoint,floorLevel,ENTRANCE_HALL,elevatorLanding,STAFF_ROOM,CAFE,DIETITIAN_OFFICE,KITCHEN_WORKFLOWS,CAFETERIA,CAFETERIA_SEATS,STOCKROOM,DOCUMENT_STATION,TEAM_CENTERS,TEAM_SEATS,ROOM_SEATS,CEO_HOME,ENTRY,PANTRY_SPOTS,ROOMS,LOBBY,RESTROOMS,TOUR_STOPS,ACTIVITY_VENUES,pantrySpotsForFloor,planRoute} from './layout.js';
 export {ROOM_SEATS} from './layout.js';
 export const FLOOR_NAMES=['1F · 고객과 만나는 공간','2F · 제품을 만드는 공간','3F · 경영·회장실','B1 · 사내식당 · 커피숍'];
+import {LOADING_BAY,TRAY_RETURN,CAFE_OPEN_AT,CAFE_DINING_DOOR,CAFETERIA_CLEANING_SPOTS,CAFETERIA_STAFF_MEAL_SEATS,KITCHEN_DELIVERY_RECEIPT} from './layout.js';
+
+const FIRST_DELIVERY = -120;
+const LUNCH_SERVICE_AT=420;
+const COOK_MEAL_AT=LUNCH_SERVICE_AT-60;
+const COOK_MEAL_END=COOK_MEAL_AT+30;
+const COOK_SHIFT_END=720;
+const COOK_WRAP_UP_AT=COOK_SHIFT_END-60;
+
+function makeBasementDeliveries(time){
+ return [
+  {id:'kitchen-freight',at:FIRST_DELIVERY,name:'식당 식자재 배송',drivers:[310,311],groups:LOADING_BAY.kitchenGroups},
+  {id:'cafe-freight',at:0,name:'카페 재고 배송',drivers:[312,313],groups:LOADING_BAY.cafeGroups},
+ ].map(delivery=>({...delivery,status:time>delivery.at?'지나간 일정':'예정',boxes:delivery.groups.flat().map(()=>'truck')}));
+}
+
+function freightGroups(delivery){
+ return delivery.groups??delivery.boxes.map((_,i)=>[i]);
+}
+
+function routeFreightDriver(driver,target,outside){
+ const {door:[x,z],floor}=LOADING_BAY;
+ const entrance=[x-1,z];
+ driver.path=outside
+  ? [...planRoute(driver.pos,entrance,floor),[x,z],target]
+  : [[x,z],entrance,...planRoute(entrance,target,floor)];
+}
+
+function cancelBasementDeliveries(s){
+ for(const delivery of s.basementDeliveries??[])if(delivery.status!=='완료')delivery.status='취소';
+ for(const driver of s.visitors.filter(e=>e.freight)){
+  driver.visible=false;
+  driver.path=[];
+  driver.carrying=null;
+ }
+}
+
+const FREIGHT_UNPACKING={
+ opening:{next:'sorting',duration:4,state:'박스 개봉 중'},
+ sorting:{next:'folding',duration:2,state:'내용물을 꺼내 정리 중'},
+ folding:{next:'recycling',duration:0,state:'빈 박스 접는 중'},
+};
+
+function beginUnpacking(s,person,delivery,index){
+ delivery.boxes[index]='opening';
+ person.freightWorkUntil=s.time+2;
+ person.carrying=null;
+ person.state=FREIGHT_UNPACKING.opening.state;
+}
+
+function tickUnpacking(s,person,delivery,index){
+ const kitchen=delivery.id==='kitchen-freight';
+ const phase=delivery.boxes[index];
+ if(phase==='recycling'){
+  person.carrying=null;
+  delete person.freightWorkUntil;
+  delivery.boxes[index]='stored';
+  const job=kitchen?(s.cardboard??={}):(delivery.cardboard??={});
+  job.lastBy=person.id;
+  return true;
+ }
+ const step=FREIGHT_UNPACKING[phase];
+ if(!step||s.time<(person.freightWorkUntil??person.freightSortUntil??s.time))return false;
+ delivery.boxes[index]=step.next;
+ person.freightWorkUntil=s.time+step.duration;
+ if(step.next==='recycling'){
+  person.carrying='접은 박스';
+  person.state='접은 박스를 모아두러 이동 중';
+  route(person,kitchen?LOADING_BAY.cardboard:LOADING_BAY.cafeCardboard,LOADING_BAY.floor);
+ }else person.state=FREIGHT_UNPACKING[step.next].state;
+ return false;
+}
+
+function tickCardboardCollection(s,delivery){
+ const kitchen=delivery.id==='kitchen-freight';
+ const pile=kitchen?LOADING_BAY.cardboard:LOADING_BAY.cafeCardboard;
+ const job=kitchen?s.cardboard:delivery.cardboard;
+ if(!job||job.finished)return;
+ const person=s.employees.find(e=>e.id===(job.collector??job.lastBy)&&e.visible)
+  ??(job.collector==null?s.employees.find(e=>e.visible&&e.floor===LOADING_BAY.floor&&!e.path.length&&
+    (kitchen?e.cafeteria&&e.role!=='영양사'&&!e.casualClothes&&!e.assignment:e.cafe&&e.assignment==='cafe-shift')):null);
+ if(!person)return;
+ if(job.collector==null){
+  if(!delivery.boxes.every(box=>box==='stored'))return;
+  job.count=delivery.boxes.length;
+  job.collector=person.id;
+  person.assignment='cardboard-recycling';
+  person.state='접은 박스 더미를 수거하러 이동 중';
+  if(Math.hypot(person.pos[0]-pile[0],person.pos[1]-pile[1])<.05)person.path=[];
+  else route(person,pile,LOADING_BAY.floor);
+ }
+ if(!person.path.length&&!person.carrying){
+  person.carrying='접은 박스 더미';
+  person.state='접은 박스를 한꺼번에 분리수거하러 이동 중';
+  route(person,LOADING_BAY.recycling,LOADING_BAY.floor);
+ }else if(!person.path.length){
+  job.finished=true;
+  person.carrying=null;
+  person.assignment=person.cafe?'cafe-shift':null;
+  person.state=person.cafe?'분리수거 완료 · 카페로 복귀 중':'분리수거 완료 · 조리실로 복귀 중';
+  route(person,person.home,LOADING_BAY.floor);
+  log(s,`지하 하역장 옆에서 접은 박스 ${job.count}개 분리수거 완료`);
+ }
+}
+
+function tickBasementDeliveries(s){
+ const {floor,door:[,z],truckRearX,kitchenDrop,kitchenStock,cafeStock,cafeStorage}=LOADING_BAY;
+ for(const delivery of s.basementDeliveries){
+  const kitchen=delivery.id==='kitchen-freight';
+  const groups=freightGroups(delivery);
+  const stock=kitchen?kitchenDrop:cafeStock;
+  if(delivery.status==='예정'&&s.time>=delivery.at){
+   delivery.status='하역 중';
+   delivery.arrivedAt=s.time;
+   for(const [lane,id] of delivery.drivers.entries()){
+    const rear=[truckRearX-.35,z+(lane===0?-.55:.55)];
+    s.visitors.push({
+     id,name:`배송 기사 ${lane+1}`,role:'배송 기사',dept:-3,floor,homeFloor:floor,
+     home:rear,pos:[...rear],path:[],visible:true,state:'트럭에서 상자 내리는 중',
+     appearance:{...appearanceFor(id),top:kitchen?'#34586e':'#49715e'},
+     freight:{box:groups[lane][0],pickupAt:s.time+1.5+lane*.45},
+    });
+   }
+   log(s,`${delivery.name} · 지하 하역장에 트럭 도착`);
+  }
+  if(!['하역 중','식자재 정리 중','카페 재고 정리 중'].includes(delivery.status))continue;
+  for(const id of delivery.drivers){
+   const driver=s.visitors.find(e=>e.id===id);
+   if(!driver?.visible||driver.path.length||driver.assignment==='cardboard-recycling')continue;
+   const job=driver.freight;
+   if(delivery.receipt?.phase==='placing'&&delivery.receipt.driver===id){
+    delivery.receipt.phase='waiting';
+    driver.carrying=null;driver.state='영수증 전달 완료 · 트럭으로 돌아가는 중';
+    routeFreightDriver(driver,driver.home,true);continue;
+   }
+   const groupIndex=groups.findIndex(group=>group[0]===job.box);
+   const group=groups[groupIndex];
+   const target=stock[groupIndex%stock.length];
+   if(driver.carrying){
+    group.forEach(i=>{delivery.boxes[i]='staged';});
+    driver.carrying=null;
+    job.box=groups[groupIndex+2]?.[0]??delivery.boxes.length;
+    job.pickupAt=s.time+2;
+    if(kitchen&&!delivery.receipt){
+     delivery.receipt={phase:'placing',driver:id};
+     driver.carrying='영수증';driver.state='식당에 식자재 영수증을 놓으러 이동 중';
+     route(driver,KITCHEN_DELIVERY_RECEIPT.pickup,floor);
+    }else{
+     driver.state='트럭으로 돌아가는 중';routeFreightDriver(driver,driver.home,true);
+    }
+   }else if(job.box>=delivery.boxes.length){
+    driver.visible=false;
+   }else if(s.time>=job.pickupAt){
+    driver.carrying=group.length;
+    group.forEach(i=>{delivery.boxes[i]='in-transit';});
+    driver.state=kitchen?'식자재 상자 운반 중':'카페 재고 운반 중';
+    routeFreightDriver(driver,target,false);
+   }
+  }
+  if(delivery.departedAt==null&&delivery.drivers.every(id=>!s.visitors.find(e=>e.id===id)?.visible)){
+   delivery.departedAt=s.time;
+   delivery.status=kitchen?'식자재 정리 중':'카페 재고 정리 중';
+  }
+  const staff=s.employees.filter(e=>kitchen?e.cafeteria&&e.role!=='영양사':e.cafe);
+  const staged=group=>group?.findLast(i=>delivery.boxes[i]==='staged');
+  for(const [slot,e] of staff.entries()){
+    if(!e.visible||e.floor!==floor||e.path.length||e.elevatorRide)continue;
+    const assigned=e.assignment===delivery.id;
+    const kitchenBoxes=delivery.groups?groups[slot]:groups.filter((_,i)=>i%staff.length===slot).flat();
+    const index=assigned?(e.freightBox??slot):kitchen?staged(kitchenBoxes)
+     :groups.map(staged).find(i=>i!=null&&!staff.some(worker=>worker.freightBox===i));
+    const groupIndex=groups.findIndex(group=>group.includes(index));
+    if(assigned){
+     if(delivery.boxes[index]==='staged'){
+      delivery.boxes[index]='carried';
+      e.carrying=1;
+      e.state=kitchen?'식자재 상자를 조리실로 옮기는 중':`카페 재고 운반 중 · ${LOADING_BAY.cafeStockLabels[groupIndex]}`;
+      route(e,kitchen?kitchenStock[slot]:cafeStorage[groupIndex],floor);
+     }else if(delivery.boxes[index]==='carried'){
+      beginUnpacking(s,e,delivery,index);
+     }else if(tickUnpacking(s,e,delivery,index)){
+      e.assignment=kitchen?null:'cafe-shift';
+      e.kitchenAction=null;
+      delete e.freightBox;
+      delete e.freightSortUntil;
+      e.state=kitchen?'조리실 자리로 복귀 중':'카페 자리로 복귀 중';
+      route(e,e.home,floor);
+     }
+    }else if(index!=null&&
+      (kitchen?!e.assignment&&!e.casualClothes:e.assignment==='cafe-shift'&&e.shiftStarted&&!e.shiftEnded&&(e.shiftEnd==null||s.time<e.shiftEnd))){
+     e.assignment=delivery.id;
+     e.freightBox=index;
+     e.kitchenAction=null;
+     e.kitchenTool=null;
+     e.kitchenJob=null;
+     e.baristaAction=null;
+     e.state=kitchen?'식자재 수령하러 이동 중':'카페 재고 수령하러 이동 중';
+     route(e,stock[kitchen?slot:groupIndex],floor);
+    }
+  }
+  if(delivery.departedAt!=null&&delivery.boxes.every(box=>box==='stored')){
+   delivery.status='완료';
+   log(s,`${delivery.name} · ${kitchen?'조리원 식자재 정리 완료':'카페 재고 입고 완료'}`);
+  }
+ }
+ for(const delivery of s.basementDeliveries)tickCardboardCollection(s,delivery);
+}
 
 const CLOTHES=['#b47e8b','#687b98','#d1b39a','#a59ab9','#646375','#cca2ae','#789095','#c2937a','#9c87ac','#8996af','#b69e83','#7e727a','#d0a3a0'];
 export function appearanceFor(id){return {skin:['#efc6a6','#dca783','#b98061','#f5d8bf','#c58c6d'][id%5],hair:['#3c3037','#705141','#ad805b','#493e4c','#b79b83','#514542'][id%6],top:CLOTHES[id%CLOTHES.length],trousers:['#514b5e','#756c79','#646c7c','#8e817b'][id%4],style:id%6,glasses:id%4===1,height:0.94+(id%5)*0.035,build:0.9+(id%3)*0.1,accessory:id%5};}
@@ -33,11 +240,11 @@ export function createSimulation(random=Math.random){
 function createReceptionist(){return {id:36,name:'서지은',dept:-2,seat:0,role:'안내 담당',stationary:true,floor:0,homeFloor:0,personality:'친절함',energy:100,mood:'좋음',home:[...LOBBY.staff],facing:Math.PI,appearance:appearanceFor(36),pos:[...ENTRY],visible:false,path:[],state:'퇴근',next:0};}
 function receptionistStatus(s,e){if(s.time<(e.contactUntil||0))return e.state;const notified=s.interviews.find(m=>m.status==='방문객 도착'&&m.notifiedAt!=null);return notified?`${notified.name} 담당자 도착 확인 중`:'방문객 응대 대기';}
 function log(s,message){s.logs.unshift({time:s.time,message});s.logs=s.logs.slice(0,30);}
-export function route(e,target,floor=e.homeFloor??0){
+export function route(e,target,floor=e.homeFloor??0,useCafeDiningDoor=false){
  if(e.elevatorRide){e.elevatorRide.redirect={target:[...target],floor};return;}
  if(e.liftRequest?.to===floor&&Math.hypot(e.liftRequest.target[0]-target[0],e.liftRequest.target[1]-target[1])<.01)return;
  e.liftRequest=null;e.liftIndex=null;
- if(e.floor===floor){e.path=planRoute(e.pos,target,floor);return;}
+ if(e.floor===floor){e.path=planRoute(e.pos,target,floor,useCafeDiningDoor);return;}
  e.liftRequest={from:e.floor,to:floor,target:[...target]};
  const waiting=[ENTRANCE_HALL.liftX,.2];
  e.path=[...planRoute(e.pos,waiting,e.floor),[...waiting,floor]];
@@ -121,8 +328,8 @@ function tickLift(s,dt,lift,index){
  }
 }
 function work(s,e){if(e.cafe){e.state='커피숍 주문·제조 업무 중';return;}if(e.cafeteria){e.state=e.duties+' 중';return;}e.state=e.stationary?receptionistStatus(s,e):e.role==='대표'?'경영 현황 확인 중':e.role==='팀장'?'팀 업무 검토 중':DEPTS[e.dept].tasks[Math.floor(s.random()*4)];e.next=s.time+25+s.random()*30;}
-export function startDay(s){if(s.mode!=='idle')return;s.mode='working';s.lunch=null;s.cafeteriaRecord=null;s.cafe={queue:[],sales:[],open:false};s.elevator=null;s.elevators=null;s.transportStats=null;s.time=0;s.day=(s.day||0)+1;s.followId=null;s.schedule=makeSchedule(s.random);s.logs=[];s.employees.forEach((e,i)=>{e.visible=false;e.floor=0;e.pos=[...ENTRY];e.path=[];e.state='출근 대기';e.next=e.cafe?e.shiftStart:i*0.5;if(e.cafe)e.state='교대 출근 대기';e.shiftStarted=false;e.shiftEnded=false;e.baristaAction=null;e.coffeeVisit=null;e.coffeePeriods={};e.coffeeCup=false;e.nextCoffeeAt=70+(e.id%13)*13;e.visiting=null;e.meetingSeat=null;e.meetingKind=null;e.assignment=null;e.pendingInterview=null;e.pendingClient=null;e.restroom=null;e.documentTask=null;e.supplyTask=null;e.elevatorRide=null;e.liftRequest=null;e.liftIndex=null;e.carrying=null;e.kitchenJob=null;e.kitchenTool=null;e.kitchenAction=null;e.afternoonJob=null;e.casualClothes=!!e.cafeteria&&e.role!=='영양사';e.changingJob=null;e.earlyDeparture=false;e.meal=null;e.mealStartedAt=null;e.mealEndsAt=null;e.mealFinishedAt=null;e.lunchStep=null;e.lunchSeat=null;e.lunchWaitUntil=null;e.restroomPreference=e.id%2;e.restroomAt=300+(e.id%9)*19+s.random()*180;});setupBusinessDay(s);log(s,'좋은 아침! 팀별 회의 1회와 대표·팀장 회의가 배정됐어요.');}
-export function endDay(s){if(s.mode!=='working')return;s.mode='leaving';s.schedule.forEach(m=>{if(m.status!=='done')m.status='cancelled';});s.interviews.forEach(m=>{if(m.status!=='완료')m.status='취소';});s.clientMeetings.forEach(m=>{if(m.status!=='완료')m.status='취소';});s.events.forEach(event=>{if(event.status!=='완료')event.status='취소';});(s.deliveries||[]).forEach(d=>{if(d.status!=='완료')d.status='취소';});s.visitors.forEach(e=>{if(e.visible){e.state='퇴장 중';route(e,ENTRY,0);}});s.employees.forEach(e=>{e.assignment=null;e.pendingInterview=null;e.pendingClient=null;e.restroom=null;e.documentTask=null;e.supplyTask=null;e.carrying=null;e.coffeeVisit=null;e.coffeeCup=false;e.meal=null;e.kitchenJob=null;e.kitchenTool=null;});s.supplyJobs?.forEach(job=>{if(job.status!=='done')job.status='cancelled';});s.employees.forEach(e=>{if(e.visible){if(e.cafeteria&&e.role!=='영양사'&&!e.casualClothes){beginStaffChanging(s,e,true);}else{e.changingJob=null;e.state='퇴근 중';route(e,ENTRY,0);}}else e.state='퇴근';});log(s,'오늘도 수고했어요. 모든 직원이 퇴근합니다.');}
+export function startDay(s){if(s.mode!=='idle')return;s.mode='working';s.lunch=null;s.cafeteriaRecord=null;s.cafe={queue:[],sales:[],open:false};s.elevator=null;s.elevators=null;s.transportStats=null;s.time=FIRST_DELIVERY;s.basementDeliveries=makeBasementDeliveries(s.time);s.cardboard=null;s.day=(s.day||0)+1;s.followId=null;s.schedule=makeSchedule(s.random);s.logs=[];s.employees.forEach((e,i)=>{e.visible=false;e.floor=0;e.pos=[...ENTRY];e.path=[];e.state='출근 대기';e.next=e.cafe?e.shiftStart:e.cafeteria&&e.role!=='영양사'?FIRST_DELIVERY:i*0.5;delete e.freightSortUntil;delete e.freightWorkUntil;delete e.freightBox;if(e.cafe)e.state='교대 출근 대기';e.shiftStarted=false;e.shiftEnded=false;e.baristaAction=null;e.coffeeVisit=null;e.coffeePeriods={};e.coffeeCup=false;e.nextCoffeeAt=70+(e.id%13)*13;e.visiting=null;e.meetingSeat=null;e.meetingKind=null;e.assignment=null;e.pendingInterview=null;e.pendingClient=null;e.restroom=null;e.documentTask=null;e.supplyTask=null;e.elevatorRide=null;e.liftRequest=null;e.liftIndex=null;e.carrying=null;e.kitchenJob=null;e.kitchenTool=null;e.kitchenAction=null;e.afternoonJob=null;e.casualClothes=!!e.cafeteria;e.changingJob=null;e.earlyDeparture=false;e.meal=null;e.mealStartedAt=null;e.mealEndsAt=null;e.mealFinishedAt=null;e.lunchStep=null;e.lunchSeat=null;e.lunchWaitUntil=null;e.restroomPreference=e.id%2;e.restroomAt=300+(e.id%9)*19+s.random()*180;});setupBusinessDay(s);log(s,'좋은 아침! 팀별 회의 1회와 대표·팀장 회의가 배정됐어요.');}
+export function endDay(s){if(s.mode!=='working')return;s.mode='leaving';s.schedule.forEach(m=>{if(m.status!=='done')m.status='cancelled';});s.interviews.forEach(m=>{if(m.status!=='완료')m.status='취소';});s.clientMeetings.forEach(m=>{if(m.status!=='완료')m.status='취소';});s.events.forEach(event=>{if(event.status!=='완료')event.status='취소';});(s.deliveries||[]).forEach(d=>{if(d.status!=='완료')d.status='취소';});cancelBasementDeliveries(s);s.visitors.forEach(e=>{if(e.visible){e.state='퇴장 중';route(e,ENTRY,0);}});s.employees.forEach(e=>{e.assignment=null;e.pendingInterview=null;e.pendingClient=null;e.restroom=null;e.documentTask=null;e.supplyTask=null;e.carrying=null;e.coffeeVisit=null;e.coffeeCup=false;e.meal=null;e.kitchenJob=null;e.kitchenTool=null;});s.supplyJobs?.forEach(job=>{if(job.status!=='done')job.status='cancelled';});s.employees.forEach(e=>{if(e.visible){if(e.cafeteria&&e.role!=='영양사'&&!e.casualClothes){beginStaffChanging(s,e,true);}else{e.changingJob=null;e.state='퇴근 중';route(e,ENTRY,0);}}else e.state='퇴근';});log(s,'오늘도 수고했어요. 모든 직원이 퇴근합니다.');}
 export function tick(s,dt){
   if(s.mode==='idle')return;s.time+=dt;
   if(s.mobilityVersion!==1){
@@ -130,7 +337,11 @@ export function tick(s,dt){
     for(const e of s.employees)if(!e.restroom)e.restroomAt=Math.max(e.restroomAt??0,s.time+240+(e.id%9)*19);
   }
   tickStaffChanging(s);
-  if(s.mode==='working'){tickCafe(s);tickKitchen(s);}
+  if(s.mode==='working'){
+    tickBasementDeliveries(s);
+    if(s.time>=0)tickCafe(s);
+    tickKitchen(s);
+  }
   const lunchActive=s.mode==='working'&&tickLunch(s);
   tickElevator(s,dt*(lunchActive?2.5:1));
   if(s.mode==='working'){
@@ -145,7 +356,7 @@ export function tick(s,dt){
     }
   }
   for(const e of [...s.employees,...s.visitors]){
-    if(s.mode==='working'&&e.state==='출근 대기'&&s.time>=e.next){e.visible=true;if(e.cafeteria&&e.role!=='영양사'){beginStaffChanging(s,e);}else{e.state='출근 중';route(e,e.home);}}
+    if(s.mode==='working'&&e.state==='출근 대기'&&s.time>=e.next){e.visible=true;if(e.role==='영양사')e.casualClothes=true;if(e.cafeteria&&e.role!=='영양사'){beginStaffChanging(s,e);}else{e.state='출근 중';route(e,e.home);}}
     if(!e.visible)continue;
     if(e.elevatorRide||e.path[0]?.length===3)continue;
     if(e.path.length){const p=e.path[0],dx=p[0]-e.pos[0],dz=p[1]-e.pos[1],dist=Math.hypot(dx,dz),speed=lunchActive&&e.assignment==='lunch'&&!e.cafeteria?(typeof e.lunchStep==='number'?14:8.4):2.8,step=dt*speed;if(dist<=step){e.pos=p.slice(0,2);if(p.length===3)e.floor=p[2];e.path.shift();}else{e.pos[0]+=dx/dist*step;e.pos[1]+=dz/dist*step;}}
@@ -173,7 +384,7 @@ export function tick(s,dt){
     }
   }
   if(s.mode==='leaving'){if([...s.employees,...s.visitors].every(e=>!e.visible)){s.mode='idle';log(s,'모두 퇴근했어요. 다음 출근을 기다립니다.');}return;}
-  if(lunchActive)return;
+  if(lunchActive||s.time<0)return;
   tickDocumentTasks(s);
   tickBusiness(s,dt);
   for(const m of s.schedule){
@@ -378,7 +589,7 @@ function tickInterviews(s){
 }
 
 export function saveSimulation(s,storage=globalThis.localStorage){
- storage.setItem('little-office-v2',JSON.stringify({...s,workflowVersion:8,layoutVersion:22,random:undefined,followId:null,buildingOverview:false}));
+ storage.setItem('little-office-v2',JSON.stringify({...s,workflowVersion:8,layoutVersion:22,cafeLayoutVersion:5,cafeteriaLayoutVersion:1,random:undefined,followId:null,buildingOverview:false}));
 }
 export function loadSimulation(storage){
  try{
@@ -392,6 +603,7 @@ export function loadSimulation(storage){
    if(!saved)return {...canonical,visible:s.mode==='working',floor:canonical.homeFloor,pos:[...canonical.home],state:s.mode==='working'?(canonical.stationary?'방문객 응대 대기':'회의실·비품 현황 확인 중'):'퇴근'};
    return {...canonical,...saved,name:!saved.name||/[?�]/.test(saved.name)?canonical.name:saved.name,home:[...canonical.home],facing:canonical.facing,homeFloor:canonical.homeFloor,dept:canonical.dept,stationary:!!canonical.stationary,cafeteria:!!canonical.cafeteria,cafe:!!canonical.cafe,shiftStart:canonical.shiftStart,shiftEnd:canonical.shiftEnd,barSlot:canonical.barSlot,duties:canonical.duties,appearance:canonical.cafeteria||canonical.cafe?canonical.appearance:saved.appearance,path:Array.isArray(saved.path)?saved.path:[]};
   });
+  s.basementDeliveries=Array.isArray(data.basementDeliveries)?data.basementDeliveries:makeBasementDeliveries(s.time);
   s.deliveries=Array.isArray(data.deliveries)?data.deliveries:makeDeliveries(s);
   s.visitors=Array.isArray(data.visitors)?data.visitors:[];s.projects=Array.isArray(data.projects)?data.projects:[];s.logs=Array.isArray(data.logs)?data.logs.filter(log=>!/[?�]/.test(log.message)):[];
   s.clientMeetings=Array.isArray(data.clientMeetings)?data.clientMeetings:makeClientMeetings(s);
@@ -511,18 +723,19 @@ export function loadSimulation(storage){
    const destinationFloor=e.liftRequest?.to??e.path.findLast(p=>p.length===3)?.[2]??e.floor;
    route(e,destination,destinationFloor);
   }
-  if(data.layoutVersion!==22&&s.lunch&&s.lunch.status!=='done'){
+  if((data.layoutVersion!==22||data.cafeteriaLayoutVersion!==1)&&s.lunch&&s.lunch.status!=='done'){
    const seated=s.employees.filter(e=>!e.cafe&&!e.cafeteria&&['seat','seated'].includes(e.lunchStep));
    seated.forEach((e,i)=>{e.lunchSeat=i<CAFETERIA_SEATS.length?i:null;e.lunchStep=i<CAFETERIA_SEATS.length?'seat':CAFETERIA.serving.length;e.mealStartedAt=null;e.mealEndsAt=null;route(e,CAFETERIA_SEATS[i]??CAFETERIA.serving.at(-1),3);});
   }
 
-  if(data.layoutVersion!==22){
+  if(data.layoutVersion!==22||data.cafeLayoutVersion!==5){
    for(const e of s.employees){
-    if(e.cafe&&e.visible&&!e.shiftEnded&&e.state!=='퇴근 중')route(e,e.home,3);
+    if(e.cafe&&e.visible&&!e.shiftEnded&&e.state!=='퇴근 중'&&!['cafe-freight','cardboard-recycling'].includes(e.assignment))route(e,e.home,3);
     const visit=e.coffeeVisit;if(!visit)continue;
-    const target=visit.phase==='arriving'?CAFE.entry:visit.phase==='queue'?[CAFE.queueStart[0]+Math.max(0,(s.cafe?.queue||[]).indexOf(e.id))*CAFE.queueSpacing,CAFE.queueStart[1]]:['order-walk','order'].includes(visit.phase)?CAFE.order:['pickup-walk','pickup'].includes(visit.phase)?CAFE.pickup:CAFE.seats[visit.seat??0];
+    const entry=visit.useDiningDoor?CAFE_DINING_DOOR.entry:CAFE.entry;
+    const target=visit.phase==='arriving'?entry:visit.phase==='queue'?[CAFE.queueStart[0]+Math.max(0,(s.cafe?.queue||[]).indexOf(e.id))*CAFE.queueSpacing,CAFE.queueStart[1]]:['order-walk','order'].includes(visit.phase)?CAFE.order:['pickup-walk','pickup'].includes(visit.phase)?CAFE.pickup:CAFE.seats[visit.seat??0];
     if(visit.phase==='chat')visit.phase='seat-walk';
-    route(e,target,3);
+    route(e,target,3,visit.useDiningDoor);
    }
   }
   if(data.layoutVersion!==22){
@@ -545,6 +758,70 @@ export function loadSimulation(storage){
      meeting.at=Math.max(meeting.at,...s.schedule.filter(other=>other.kind==='team').map(other=>other.at+120*(index+1)));
     }
    });
+  }
+  for(const e of s.employees.filter(person=>person.lunchStep==='return-tray')){
+   const target=TRAY_RETURN[e.trayReturnStep];
+   const end=e.path.at(-1)??e.pos;
+   if(target&&Math.hypot(end[0]-target[0],end[1]-target[1])>.05){
+    e.lunchWaitUntil=null;
+    route(e,target,CAFETERIA.floor);
+   }
+  }
+  for(const delivery of s.basementDeliveries){
+   const kitchen=delivery.id==='kitchen-freight';
+   const groups=freightGroups(delivery);
+   if(!kitchen&&!delivery.cardboard&&delivery.boxes.includes('stored')){
+    const combined=s.cardboard;
+    const combinedCollector=s.employees.find(e=>e.id===combined?.collector&&e.assignment==='cardboard-recycling');
+    const kitchenCount=s.basementDeliveries.find(d=>d.id==='kitchen-freight')?.boxes.length??0;
+    if(combined?.count>kitchenCount&&(combined.finished||combinedCollector)){
+     delivery.cardboard={finished:true,count:0};
+    }else{
+     delivery.cardboard={};
+     if(s.employees.some(e=>e.cafe&&e.id===combined?.lastBy)){
+      delivery.cardboard.lastBy=combined.lastBy;
+      delete combined.lastBy;
+     }
+    }
+   }
+   if(!kitchen&&s.mode==='working')for(const driver of s.visitors.filter(e=>delivery.drivers.includes(e.id)&&e.freight?.unpacking!=null)){
+    const job=driver.freight;
+    const slot=groups.findIndex(group=>group[0]===job.box);
+    for(const i of groups[slot]??[])if(FREIGHT_UNPACKING[delivery.boxes[i]]||delivery.boxes[i]==='recycling')delivery.boxes[i]='staged';
+    delete job.unpacking;
+    delete driver.freightWorkUntil;
+    driver.carrying=null;
+    job.box=groups[slot+2]?.[0]??delivery.boxes.length;
+    driver.state='트럭으로 돌아가는 중';
+    routeFreightDriver(driver,driver.home,true);
+   }
+   const handlers=s.employees.filter(e=>e.assignment===delivery.id);
+   for(const person of [...handlers,...s.visitors.filter(e=>e.visible&&delivery.drivers.includes(e.id))]){
+    const index=person.freight?.unpacking??person.freight?.box??person.freightBox;
+    const phase=delivery.boxes[index];
+    const slot=groups.findIndex(group=>group.includes(index));
+    const relocateUnpacking=!kitchen&&(data.cafeLayoutVersion??0)<2&&!!FREIGHT_UNPACKING[phase];
+    const target=phase==='recycling'?(kitchen?LOADING_BAY.cardboard:LOADING_BAY.cafeCardboard):
+     phase==='staged'||phase==='in-transit'?(kitchen?LOADING_BAY.kitchenDrop:LOADING_BAY.cafeStock)[slot]:
+     (phase==='carried'&&!kitchen)||relocateUnpacking?LOADING_BAY.cafeStorage[slot]:null;
+    const end=person.path.at(-1)??person.pos;
+    if(!target||Math.hypot(end[0]-target[0],end[1]-target[1])<.05)continue;
+    if(phase==='in-transit'&&person.pos[0]>LOADING_BAY.door[0])routeFreightDriver(person,target,false);
+    else route(person,target,LOADING_BAY.floor);
+   }
+  }
+  for(const delivery of s.basementDeliveries){
+   const kitchen=delivery.id==='kitchen-freight';
+   const job=kitchen?s.cardboard:delivery.cardboard;
+   if(job?.collector==null||job.finished)continue;
+   const collector=s.employees.find(e=>e.id===job.collector&&e.assignment==='cardboard-recycling');
+   const pile=kitchen?LOADING_BAY.cardboard:LOADING_BAY.cafeCardboard;
+   if(collector)route(collector,collector.carrying?LOADING_BAY.recycling:pile,LOADING_BAY.floor);
+   else if(s.mode==='working'){
+    const driver=s.visitors.find(e=>e.id===job.collector);
+    if(driver){driver.assignment=null;driver.carrying=null;driver.visible=false;driver.path=[];}
+    delete job.collector;
+   }
   }
   s.layoutVersion=22;s.workflowVersion=8;return s;
  }catch{return null;}
@@ -709,9 +986,9 @@ function tickLunch(s){
  if(s.time<410||s.lunch?.status==='done')return false;
  if(s.lunch&&s.lunch.version!==2){s.lunch=null;for(const e of s.employees){if(e.assignment==='lunch')e.assignment=null;e.lunchStep=null;e.meal=null;}}
  if(!s.lunch){
-  for(const e of s.employees)if(e.coffeeVisit)finishCoffeeVisit(s,e);
+  for(const e of s.employees)if(e.coffeeVisit&&!e.coffeeVisit.staffMealBreak)finishCoffeeVisit(s,e);
   s.lunch={status:'gathering',version:2,queue:[],arrivalCounter:0,saved:s.employees.map(e=>({id:e.id,state:e.state,assignment:e.assignment,path:e.path.map(p=>[...p]),pos:[...e.pos],floor:e.floor}))};
-  s.employees.filter(e=>!e.cafe).forEach(e=>{e.assignment='lunch';e.lunchStep=e.cafeteria?null:'arriving';e.state=e.cafeteria?e.state:'사내식당으로 이동 중';if(!e.cafeteria)route(e,[15.5,-1],3);});
+  s.employees.filter(e=>!e.cafe&&!e.coffeeVisit?.staffMealBreak).forEach(e=>{e.assignment='lunch';e.lunchStep=e.cafeteria?null:'arriving';e.state=e.cafeteria?e.state:'사내식당으로 이동 중';if(!e.cafeteria)route(e,[15.5,-1],3);});
   const event=s.events.find(e=>e.kind==='lunch');if(event){event.status='이동 중';event.location='지하 1층 사내식당';event.members=s.employees.map(e=>e.id);}
   log(s,'12시 25분 · 직원들이 사내식당으로 이동합니다. 도착 순서대로 배식합니다.');
  }
@@ -759,8 +1036,24 @@ function tickLunch(s){
   }else if(e.lunchStep==='seated'&&s.time>=420){
    e.mealStartedAt??=Math.max(420,s.time);e.mealEndsAt??=e.mealStartedAt+10;e.state='점심 식사 중';
    if(s.time>=e.mealEndsAt){
-    e.mealFinishedAt=s.time;e.lunchStep='finished';e.lunchSeat=null;e.meal=null;e.energy=Math.min(100,e.energy+15);
-    restoreLunchWork(s,e);log(s,`${e.name} · 5분 식사 완료, 업무로 복귀합니다.`);
+    e.mealFinishedAt=s.time;e.lunchStep='return-tray';e.trayReturnStep=0;e.lunchSeat=null;e.energy=Math.min(100,e.energy+15);
+    e.state='퇴식구로 이동 중';route(e,TRAY_RETURN[0],3);
+   }
+  }else if(e.lunchStep==='return-tray'){
+   const step=e.trayReturnStep;
+   if(e.lunchWaitUntil==null){
+    e.state=['잔반 비우는 중','수저 분리하는 중','식판 반납 중'][step];
+    if(step===0&&e.meal)e.meal.foods=0;
+    e.lunchWaitUntil=s.time+.6;
+   }else if(s.time>=e.lunchWaitUntil){
+    e.lunchWaitUntil=null;
+    if(step+1<TRAY_RETURN.length){
+     e.trayReturnStep++;
+     route(e,TRAY_RETURN[step+1],3);
+    }else{
+     e.lunchStep='finished';e.meal=null;delete e.trayReturnStep;
+     restoreLunchWork(s,e,e.id%5===0);
+    }
    }
   }
  }
@@ -770,40 +1063,50 @@ function tickLunch(s){
  }
  if(diners.every(e=>e.lunchStep==='finished')){
   s.lunch.status='done';s.lunch.ended=s.time;
-  for(const e of s.employees.filter(p=>p.cafeteria))restoreLunchWork(s,e);
+  for(const e of s.employees.filter(p=>p.cafeteria&&!p.coffeeVisit?.staffMealBreak&&!s.lunch.saved.find(saved=>saved.id===p.id&&saved.assignment==='coffee-visit')))restoreLunchWork(s,e);
   const event=s.events.find(e=>e.kind==='lunch');if(event)event.status='완료';
   log(s,'점심 식사를 마치고 업무에 복귀합니다.');return false;
  }
  return true;
 }
 
-function restoreLunchWork(s,e){
+function restoreLunchWork(s,e,visitCafe=false){
  e.lunchWaitUntil=null;
  const saved=s.lunch.saved.find(p=>p.id===e.id);
  e.assignment=saved?.assignment??null;e.state=saved?.state??'자리로 이동 중';
  const target=saved?.path.at(-1);
- route(e,target?.slice(0,2)??saved?.pos??e.home,saved?.path.findLast(p=>p.length===3)?.[2]??(saved?.floor??e.homeFloor));
+ const pos=target?.slice(0,2)??saved?.pos??e.home;
+ const floor=saved?.path.findLast(p=>p.length===3)?.[2]??saved?.floor??e.homeFloor;
+ if(visitCafe&&!e.assignment&&!e.pendingInterview&&!e.pendingClient&&startCoffeeVisit(s,e,{pos,floor}))return;
+ route(e,pos,floor);
 }
 
 function tickCafeteriaAfternoon(s,e){
- if(e.coffeeVisit)return true;
  const dietitian=e.role==='영양사';
- if(!dietitian&&s.time>=720){
+ if(!dietitian&&s.time>=COOK_SHIFT_END){
   if(!e.earlyDeparture){
    e.earlyDeparture=true;e.assignment=null;e.kitchenTool=null;e.kitchenAction=null;e.carrying=null;
-   if(e.visible){beginStaffChanging(s,e,true);log(s,`${e.name} · 오후 3시 조리 업무 종료, 퇴근합니다.`);}
+   if(e.visible){
+    if(e.casualClothes){e.state='퇴근 중';route(e,ENTRY,0);}
+    else beginStaffChanging(s,e,true);
+    log(s,`${e.name} · 오후 3시 조리 업무 종료, 퇴근합니다.`);
+   }
   }
   return true;
  }
- if(s.lunch?.status!=='done')return false;
- if(!dietitian&&s.time>=660&&s.time<700){
-  if(e.assignment!=='staff-rest'){
-   e.assignment='staff-rest';e.kitchenTool=null;e.kitchenAction=null;e.kitchenJob=null;
-   e.state='조리사 휴게실로 이동 중';route(e,STAFF_ROOM.rest[(e.id-42)%4],3);
-  }else if(!e.path.length&&!e.elevatorRide)e.state='조리사 휴게실에서 쉬는 중';
+ if(!dietitian&&e.visible&&s.time>=COOK_WRAP_UP_AT){
+  if(e.coffeeVisit)finishCoffeeVisit(s,e);
+  if(!e.casualClothes)beginStaffChanging(s,e,true,true);
+  else if(e.assignment!=='staff-rest')sendCookToRest(e);
+  else if(!e.path.length&&!e.elevatorRide){
+   const [x,z]=STAFF_ROOM.rest[(e.id-42)%4];
+   if(e.floor!==STAFF_ROOM.floor||Math.hypot(e.pos[0]-x,e.pos[1]-z)>.05)sendCookToRest(e);
+   else e.state='조리사 휴게실에서 쉬는 중';
+  }
   return true;
  }
- if(e.assignment==='staff-rest'){e.assignment=null;e.kitchenJob=null;}
+ if(e.coffeeVisit)return true;
+ if(s.lunch?.status!=='done')return false;
  const record=s.cafeteriaRecord??={day:s.day,cleaningStarted:s.time,receiptStatus:'전달 예정',menuStatus:'작성 예정'};
  record.cleaningStaff=s.employees.filter(p=>p.cafeteria&&p.role!=='영양사').map(p=>p.id);
  if(!dietitian)return false;
@@ -864,18 +1167,21 @@ function tickCafeteriaAfternoon(s,e){
  return true;
 }
 
-function startCoffeeVisit(s,e){
+function startCoffeeVisit(s,e,resume={pos:[...e.pos],floor:e.floor},staffMealBreak=false){
  if(e.changingJob||e.assignment==='staff-rest')return false;
  if(e.cafe||e.coffeeVisit||s.cafe?.closed||!s.cafe?.open||s.employees.filter(p=>p.coffeeVisit).length>=6)return false;
- const snapshot={state:e.state,assignment:e.assignment??null,pos:[...e.pos],floor:e.floor};
- e.coffeeVisit={phase:'arriving',saved:snapshot};e.assignment='coffee-visit';e.kitchenAction=null;e.kitchenTool=null;
- e.state='지하 커피숍으로 커피 사러 이동 중';route(e,CAFE.entry,3);return true;
+ const snapshot={state:e.state,assignment:e.assignment??null,...resume};
+ const useDiningDoor=e.floor===CAFE.floor&&e.pos[0]<CAFE.bounds.left&&(e.cafeteria||e.lunchStep==='finished');
+ e.coffeeVisit={phase:'arriving',saved:snapshot,useDiningDoor,staffMealBreak};e.assignment='coffee-visit';e.kitchenAction=null;e.kitchenTool=null;
+ e.state='지하 커피숍으로 커피 사러 이동 중';
+ route(e,useDiningDoor?CAFE_DINING_DOOR.entry:CAFE.entry,CAFE.floor,useDiningDoor);return true;
 }
 
 function tickCafe(s){
  const cafe=s.cafe??={queue:[],sales:[],open:false};
  const staff=s.employees.filter(e=>e.cafe);
  for(const e of staff){
+  if(['cafe-freight','cardboard-recycling','cafe-maintenance'].includes(e.assignment))continue;
   if(e.shiftEnd!=null&&s.time>=e.shiftEnd){
    if(!e.shiftEnded){e.shiftEnded=true;e.assignment=null;e.baristaAction=null;e.state=e.visible?'퇴근 중':'퇴근';if(e.visible)route(e,ENTRY,0);log(s,`${e.name} · ${businessTime(e.shiftEnd)} 커피숍 교대 퇴근`);}
    continue;
@@ -884,15 +1190,19 @@ function tickCafe(s){
    e.shiftStarted=true;e.visible=true;e.floor=0;e.pos=[...ENTRY];e.assignment='cafe-shift';e.state='커피숍 출근 중';route(e,e.home,3);
    log(s,`${e.name} · ${businessTime(e.shiftStart)} ${e.role} 출근`);
   }
-  if(e.shiftStarted&&e.floor===3&&!e.path.length&&!e.elevatorRide){e.state=e.role==='커피숍 점장'?'매장 운영·원두 재고 확인 중':'주문 접수·커피 제조 대기';e.baristaAction=null;}
+  if(e.shiftStarted&&e.floor===3&&!e.path.length&&!e.elevatorRide){e.state=s.time<CAFE_OPEN_AT?'카페 오픈 준비 중':e.role==='커피숍 점장'?'매장 운영·원두 재고 확인 중':'주문 접수·커피 제조 대기';e.baristaAction=null;}
  }
- const ready=staff.filter(e=>e.visible&&!e.shiftEnded&&e.floor===3&&!e.path.length&&!e.elevatorRide);
- cafe.open=ready.length>0;
+ const ready=staff.filter(e=>e.visible&&!e.shiftEnded&&e.assignment==='cafe-shift'&&e.floor===3&&!e.path.length&&!e.elevatorRide);
+ cafe.open=s.time>=CAFE_OPEN_AT&&ready.length>0;
+ if(!cafe.open){tickCafeMaintenance(s,ready);return;}
+ for(const e of s.employees){
+  if(e.coffeeVisit&&e.assignment!=='coffee-visit')e.coffeeVisit=null;
+ }
  cafe.queue=cafe.queue.filter(id=>s.employees.find(e=>e.id===id)?.coffeeVisit?.phase==='queue');
  const customers=s.employees.filter(e=>e.coffeeVisit);
  for(const e of customers){
   const visit=e.coffeeVisit;
-  if(e.cafeteria&&e.role!=='영양사'&&s.time>=720){e.coffeeVisit=null;e.assignment=null;continue;}
+  if(e.cafeteria&&e.role!=='영양사'&&s.time>=COOK_WRAP_UP_AT){finishCoffeeVisit(s,e);continue;}
   if(e.path.length||e.elevatorRide)continue;
   if(visit.phase==='arriving'){
    visit.phase='queue';visit.arrivedAt=s.time;cafe.queue.push(e.id);e.state='커피 주문 순서 대기';route(e,[CAFE.queueStart[0]+cafe.queue.indexOf(e.id)*CAFE.queueSpacing,CAFE.queueStart[1]],3);
@@ -914,6 +1224,7 @@ function tickCafe(s){
    if(s.time<visit.until)continue;
    e.coffeeCup=true;e.coffeeCupUntil=s.time+90;e.energy=Math.min(100,e.energy+12);
    cafe.sales.unshift({time:s.time,customer:e.id,drink:e.id%2?'카페라테':'아메리카노'});cafe.sales=cafe.sales.slice(0,40);
+   cafe.displayRefills=Math.max(0,(cafe.displayRefills??0)-1);
    const occupied=new Set(customers.map(p=>p.coffeeVisit?.seat).filter(i=>i!=null));
    const seat=CAFE.seats.findIndex((_,i)=>!occupied.has(i));
    if(seat>=0&&!e.cafeteria&&s.random()<.5){visit.phase='seat-walk';visit.seat=seat;e.state='커피 들고 카페 자리로 이동 중';route(e,CAFE.seats[seat],3);}
@@ -921,13 +1232,14 @@ function tickCafe(s){
   }else if(visit.phase==='seat-walk'){visit.phase='chat';visit.until=s.time+12;e.state='커피 마시며 쉬는 중';}
   else if(visit.phase==='chat'){e.state=customers.some(p=>p!==e&&p.coffeeVisit?.phase==='chat')?'커피 마시며 동료와 수다 중':'커피 마시며 쉬는 중';if(s.time>=visit.until)finishCoffeeVisit(s,e);}
  }
+ tickCafeMaintenance(s,ready);
  for(const e of s.employees){
   if(e.coffeeCupUntil!=null&&s.time>=e.coffeeCupUntil)e.coffeeCup=false;
   if(!e.visible||e.cafe||e.coffeeVisit||e.path.length||e.elevatorRide||e.pendingInterview||e.pendingClient||e.restroom||e.documentTask||e.supplyTask||e.carrying||['출근 중','퇴근 중','회의 중','회의 대기','회의실로 이동 중'].includes(e.state))continue;
   const period=s.time>=60&&s.time<300?'morning':s.time>=600&&s.time<840?'afternoon':null;
   if(!period||e.coffeePeriods?.[period]||s.time<(e.nextCoffeeAt??0))continue;
   if(e.cafeteria){
-   if(e.earlyDeparture||e.assignment&&e.assignment!=='dietitian-afternoon')continue;
+   if(e.earlyDeparture||e.role!=='영양사'&&s.time>=COOK_WRAP_UP_AT||e.assignment&&e.assignment!=='dietitian-afternoon')continue;
    if(e.role==='영양사'&&e.afternoonJob&&(!['office','office-work'].includes(e.afternoonJob.phase)||(e.afternoonJob.phase==='office'&&s.time>=700)))continue;
    if(s.employees.some(p=>p.cafeteria&&p.coffeeVisit))continue;
   }else if(e.stationary||e.assignment)continue;
@@ -937,16 +1249,69 @@ function tickCafe(s){
  }
 }
 
-function finishCoffeeVisit(s,e){
- const saved=e.coffeeVisit.saved;e.coffeeVisit=null;e.assignment=saved.assignment;e.state=saved.state;
- route(e,saved.pos,saved.floor);
+function tickCafeMaintenance(s,ready){
+ const cafe=s.cafe;
+ const tasks=[
+  {spot:[21.4,9.1],label:'카페 바닥 청소',tool:'mop'},
+  {spot:LOADING_BAY.cafeStorage[0],label:'매대 재고 보충',refill:true},
+  {spot:LOADING_BAY.cafeStorage[1],label:'카페 창고 정리'},
+ ];
+ const job=cafe.maintenance;
+ if(job){
+  const worker=s.employees.find(e=>e.id===job.worker&&e.visible&&e.assignment==='cafe-maintenance');
+  if(!worker){cafe.maintenance=null;return;}
+  if(worker.path.length||worker.elevatorRide)return;
+  const task=tasks[job.step];
+  if(job.phase==='walking'&&task.refill){
+   job.phase='delivering';worker.carrying='매대 보충용 재고';worker.state='창고 재고를 상품 매대로 옮기는 중';
+   route(worker,LOADING_BAY.cafeStorage.at(-1),CAFE.floor);return;
+  }
+  if(job.phase!=='working'){
+   job.phase='working';job.until=s.time+7;
+   worker.carrying=null;worker.kitchenTool=task.tool??null;worker.baristaAction='maintenance';worker.state=task.label+' 중';return;
+  }
+  if(s.time<job.until)return;
+  if(task.refill)cafe.displayRefills=Math.min(3,(cafe.displayRefills??0)+2);
+  cafe.maintenance=null;cafe.maintenanceStep=(job.step+1)%tasks.length;cafe.nextMaintenanceAt=s.time+24;
+  worker.assignment='cafe-shift';worker.kitchenTool=null;worker.baristaAction=null;worker.state='카페 작업대로 복귀 중';route(worker,worker.home,CAFE.floor);
+  return;
+ }
+ if(s.time<(cafe.nextMaintenanceAt??CAFE_OPEN_AT)||ready.length<2)return;
+ const workers=ready.filter(e=>e.role==='커피숍 알바생'&&!e.baristaAction&&(e.shiftEnd==null||e.shiftEnd-s.time>25));
+ if(!workers.length)return;
+ const step=cafe.maintenanceStep??0,task=tasks[step];
+ const delivery=s.basementDeliveries.find(d=>d.id==='cafe-freight');
+ if(task.refill&&!LOADING_BAY.cafeGroups[0].some(index=>delivery?.boxes[index]==='stored')){
+  cafe.maintenanceStep=(step+1)%tasks.length;return;
+ }
+ const worker=workers[(cafe.maintenanceRuns??0)%workers.length];
+ cafe.maintenanceRuns=(cafe.maintenanceRuns??0)+1;
+ cafe.maintenance={worker:worker.id,step,phase:'walking'};
+ worker.assignment='cafe-maintenance';worker.state=task.label+'하러 이동 중';route(worker,task.spot,CAFE.floor);
 }
 
-function beginStaffChanging(s,e,departing=false){
+function finishCoffeeVisit(s,e){
+ const {saved,useDiningDoor}=e.coffeeVisit;e.coffeeVisit=null;e.assignment=saved.assignment;e.state=saved.state;
+ route(e,saved.pos,saved.floor,useDiningDoor);
+}
+
+function sendCookToRest(e){
+ e.assignment='staff-rest';e.kitchenTool=null;e.kitchenAction=null;e.kitchenJob=null;
+ const slot=(e.id-42)%4;
+ const seat=STAFF_ROOM.rest[slot];
+ const [x,z]=STAFF_ROOM.changing[slot];
+ e.state='환복 완료 · 바로 뒤 마루 좌석으로 이동 중';
+ if(e.floor===STAFF_ROOM.floor&&Math.hypot(e.pos[0]-x,e.pos[1]-z)<.05){
+  const aisle=STAFF_ROOM.restCenter[0]+(slot===0?-.26:.26);
+  e.path=slot<2?[[aisle,7.5],[aisle,seat[1]],[...seat]]:[[...seat]];
+ }else route(e,seat,STAFF_ROOM.floor);
+}
+
+function beginStaffChanging(s,e,departing=false,restAfter=false){
  e.assignment='staff-changing';e.coffeeVisit=null;e.coffeeCup=false;e.kitchenTool=null;e.kitchenAction=null;e.kitchenJob=null;e.restroom=null;e.meal=null;e.carrying=null;
- e.changingJob={phase:'walking',departing};
+ e.changingJob={phase:'walking',departing,restAfter};
  e.state=departing?'탈의실로 이동 · 퇴근 환복':'탈의실로 이동 · 출근 환복';
- route(e,STAFF_ROOM.changing[(e.id-42)%4],3);
+ route(e,e.role==='영양사'?DIETITIAN_OFFICE.changing:STAFF_ROOM.changing[(e.id-42)%4],3);
 }
 function tickStaffChanging(s){
  for(const e of s.employees){
@@ -954,14 +1319,70 @@ function tickStaffChanging(s){
   if(job.phase==='walking'){job.phase='changing';job.until=s.time+6;e.state=job.departing?'사복으로 갈아입는 중':'조리복으로 갈아입는 중';continue;}
   if(s.time<job.until)continue;
   e.casualClothes=job.departing;e.changingJob=null;e.assignment=null;
-  if(job.departing){e.state='퇴근 중';route(e,ENTRY,0);}
+  if(job.restAfter&&s.mode==='working'&&s.time<COOK_SHIFT_END)sendCookToRest(e);
+  else if(job.departing){e.earlyDeparture=true;e.state='퇴근 중';route(e,ENTRY,0);}
   else {e.state='출근 중';route(e,e.home,3);}
  }
 }
+function tickCookMeal(s,e){
+ if(!e.visible||e.casualClothes)return false;
+ if(s.time>=COOK_MEAL_AT&&s.time<COOK_MEAL_END){
+  if(e.assignment!=='cook-meal'){
+   if(e.coffeeVisit)finishCoffeeVisit(s,e);
+   e.assignment='cook-meal';e.kitchenJob=null;e.kitchenAction=null;e.kitchenTool=null;
+   e.meal={tray:true,utensils:true,foods:4};e.state='배식 전 식사 자리로 이동 중';
+   route(e,CAFETERIA_SEATS[CAFETERIA_STAFF_MEAL_SEATS[e.id-42]],CAFETERIA.floor);
+  }else if(!e.path.length&&!e.elevatorRide)e.state='배식 전 점심 식사 중';
+  return true;
+ }
+ if(e.assignment==='cook-meal'){
+  e.assignment=null;e.meal=null;e.state='점심 식사 완료 · 조리실 복귀 중';
+  if(!startCoffeeVisit(s,e,{pos:[...e.home],floor:CAFETERIA.floor},true))route(e,e.home,CAFETERIA.floor);
+  return true;
+ }
+ return false;
+}
+
+function tickKitchenDeliveryReceipt(s,e){
+ if(e.role!=='영양사'||!e.visible||e.floor!==CAFETERIA.floor||e.elevatorRide)return false;
+ const delivery=s.basementDeliveries.find(batch=>batch.id==='kitchen-freight');
+ const receipt=delivery?.receipt;
+ const needsUniform=e.casualClothes&&!e.afternoonJob;
+ if(!receipt||receipt.phase==='placing'||receipt.phase==='stored'){
+  if(!needsUniform)return false;
+  if(e.path.length)return true;
+  if(receipt?.phase==='placing'||!receipt&&['예정','하역 중'].includes(delivery?.status)){
+   e.state='식자재 영수증 도착 대기 중';return true;
+  }
+  beginStaffChanging(s,e);return true;
+ }
+ if(e.path.length&&!(receipt.phase==='waiting'&&e.state==='출근 중'))return e.assignment==='kitchen-delivery-receipt';
+ if(receipt.phase==='waiting'){
+  receipt.phase='collecting';e.assignment='kitchen-delivery-receipt';e.kitchenJob=null;e.kitchenTool=null;e.kitchenAction=null;
+  e.state='식자재 영수증 받으러 이동 중';route(e,KITCHEN_DELIVERY_RECEIPT.pickup,CAFETERIA.floor);
+ }else if(receipt.phase==='collecting'){
+  receipt.phase='carrying';e.carrying='영수증';e.state='식자재 영수증을 영양사실로 옮기는 중';
+  route(e,KITCHEN_DELIVERY_RECEIPT.officeDrop,CAFETERIA.floor);
+ }else if(receipt.phase==='carrying'){
+  receipt.phase='stored';e.carrying=null;e.assignment=null;e.state='식자재 영수증 보관 완료';
+  log(s,'영양사 · 아침 식자재 영수증을 사무실에 보관했습니다.');
+  if(needsUniform)beginStaffChanging(s,e);
+ }
+ return true;
+}
+
 function tickKitchen(s){
  const staff=s.employees.filter(e=>e.cafeteria);
  for(const e of staff){
-  if(e.changingJob)continue;
+  if(e.changingJob||['kitchen-freight','cardboard-recycling'].includes(e.assignment))continue;
+  if(tickKitchenDeliveryReceipt(s,e))continue;
+  const freight=s.basementDeliveries?.[0];
+  if(e.role!=='영양사'&&freight&&freight.status!=='지나간 일정'&&
+     freightGroups(freight).some((group,i)=>i%4===e.id-42&&group.some(box=>freight.boxes[box]!=='stored'))){
+   if(e.visible&&e.floor===3&&!e.path.length)e.state='식자재 배송 대기';
+   continue;
+  }
+  if(tickCookMeal(s,e))continue;
   if(tickCafeteriaAfternoon(s,e))continue;
   if(e.coffeeVisit)continue;
   if(!e.visible||e.floor!==3||e.elevatorRide||e.state==='출근 중'||e.path.length)continue;
@@ -975,7 +1396,7 @@ function tickKitchen(s){
     const cleanup=[
      {spot:flow[3].spot,task:'배식대 닦기·잔반 정리 중',tool:'wash'},
      {spot:[-16,-7.4],task:'식기·조리도구 세척 중',tool:'wash'},
-     {spot:[CAFETERIA.tableXs[index%CAFETERIA.tableXs.length]+4.25,3.2+Math.floor(index/3)*4.5],task:'식당 바닥 물걸레 청소 중',tool:'mop'},
+     ...CAFETERIA_CLEANING_SPOTS.flatMap((spot,table)=>table%4===index?[{spot,task:`${table+1}번 원형 테이블 주변 청소 중`,tool:'mop'}]:[]),
      {spot:flow[1].spot,task:'조리대 세척·마감 위생 점검 중',tool:'wash'},
     ];
     if(!['cleaning','cleanup-walking'].includes(job.phase)){job.cleanupIndex=0;job.phase='cleanup-walking';route(e,cleanup[0].spot,3);}

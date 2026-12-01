@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import {remodelOffice} from './interiors.js';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {DEPTS,DEPARTMENT_LAYOUT,DEPT_FLOORS,FLOOR_NAMES} from './simulation.js';
+import {LOADING_BAY,TRAY_RETURN,DINING_LOUNGE,CAFE_BAR,CAFE_STOCKROOM,CAFE_DINING_DOOR,cafeteriaSeatTable,CAFETERIA_STAFF_MEAL_SEATS,KITCHEN_DELIVERY_RECEIPT} from './layout.js';
 import {BOARDROOM,BOARDROOM_SEATS,CHAIRMAN_OFFICE,CEO_HOME,PANTRY_ROOM,pantryPositionForFloor,floorLevel,elevatorDoor,elevatorQueuePoint,ENTRANCE_HALL,STOCKROOM,STAFF_ROOM,CAFE,DIETITIAN_OFFICE,CAFETERIA,CAFETERIA_SEATS,TEAM_CENTERS,TEAM_SEATS,ROOM_SEATS,ROOMS,LOBBY,RESTROOMS,ENTRY} from './layout.js';
 
 export function createOffice(canvas,sim,onSelect){
@@ -20,6 +21,13 @@ export function createOffice(canvas,sim,onSelect){
   const mat=color=>{if(!materials.has(color))materials.set(color,new THREE.MeshStandardMaterial({color,roughness:0.75}));return materials.get(color);};
   function box(x,y,z,w,h,d,color,parent=scene){const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),typeof color==='string'?mat(color):color);mesh.position.set(x,y,z);mesh.castShadow=true;mesh.receiveShadow=true;parent.add(mesh);return mesh;}
   function sphere(x,y,z,r,color,parent=scene,scale=[1,1,1]){const mesh=new THREE.Mesh(new THREE.SphereGeometry(r,14,12),mat(color));mesh.position.set(x,y,z);mesh.scale.set(...scale);mesh.castShadow=true;parent.add(mesh);return mesh;}
+  function cylinder(x,y,z,top,bottom,height,color){const mesh=new THREE.Mesh(new THREE.CylinderGeometry(top,bottom,height,24),typeof color==='string'?mat(color):color);mesh.position.set(x,y,z);mesh.castShadow=true;mesh.receiveShadow=true;scene.add(mesh);return mesh;}
+  const warmLight=new THREE.MeshBasicMaterial({color:'#ffe4b0'});
+  function pendant(x,z,color,y=2.8){
+    box(x,(y+3.6)/2,z,.035,3.6-y,.035,'#383b36');
+    cylinder(x,y,z,.2,.38,.25,color);
+    cylinder(x,y-.13,z,.32,.32,.02,warmLight).castShadow=false;
+  }
   function label(text,x,y,z,color='#79616d',size=0.65){const c=document.createElement('canvas');c.width=512;c.height=96;const ctx=c.getContext('2d');ctx.font='600 38px "Malgun Gothic",sans-serif';ctx.fillStyle=color;ctx.textAlign='center';ctx.fillText(text,256,62);const tex=new THREE.CanvasTexture(c);tex.colorSpace=THREE.SRGBColorSpace;const sprite=new THREE.Sprite(new THREE.SpriteMaterial({map:tex,depthWrite:false}));sprite.position.set(x,y,z);sprite.scale.set(size*5.33,size,1);scene.add(sprite);return sprite;}
   const demoScreens=[];
   const platformPages=[
@@ -206,13 +214,15 @@ export function createOffice(canvas,sim,onSelect){
     // Every floor shares the same entrance between the main workspace and lift hall.
     const [officeDoorX,officeDoorZ]=ENTRANCE_HALL.companyDoor;
     const jambOutside=4.8/2+.14;
-    const partitionBack=floor===CAFE.floor?CAFE.bounds.front:13;
+    const partitionBack=floor===CAFE.floor?DINING_LOUNGE.front:13;
     // Continue to the original office edge, including the area behind the lift hall.
-    for(const [start,end] of [[-13,officeDoorZ-jambOutside],[officeDoorZ+jambOutside,partitionBack]])box(officeDoorX,1.9,(start+end)/2,.25,3.8,end-start,concrete);
+    box(officeDoorX,1.9,(-13+officeDoorZ-jambOutside)/2,.25,3.8,13+officeDoorZ-jambOutside,concrete);
+    if(partitionBack>officeDoorZ+jambOutside)box(officeDoorX,1.9,(officeDoorZ+jambOutside+partitionBack)/2,.25,3.8,partitionBack-officeDoorZ-jambOutside,concrete);
     box(officeDoorX,3.65,officeDoorZ,.25,.3,4.8+.28,concrete);hallDoor(officeDoorX,officeDoorZ,floor);
     if(floor===CAFE.floor){
-      // Complete the landing's outer wall while keeping the cafe glazing and side door.
-      box(hall.right,1.7,(hall.front+CAFE.bounds.front)/2,.3,3.4,CAFE.bounds.front-hall.front,concrete);
+      const [x,z]=LOADING_BAY.door,half=LOADING_BAY.width/2;
+      for(const [start,end] of [[hall.front,z-half],[z+half,CAFE.bounds.front]])box(x,1.7,(start+end)/2,.3,3.4,end-start,concrete);
+      box(x,3.16,z,.3,.48,LOADING_BAY.width,concrete);
       box(officeDoorX,1.9,(CAFE.bounds.back+13)/2,.25,3.8,13-CAFE.bounds.back,concrete);
     }
     if(floor===0){
@@ -245,11 +255,52 @@ export function createOffice(canvas,sim,onSelect){
         label('PANTRY / LOUNGE',PANTRY_ROOM.centerX,3,front+.65,'#547660',.5);
       } // The partition meets the main door jamb; no wall crosses its clear opening.
       if(floor===3){
-        for(const [x,z] of CAFETERIA.extraTables){
-          box(x,.86,z,7,.12,1.25,'#e4e6dc');
-          for(const side of [-1,1])for(const dx of [-2.2,0,2.2])chair(x+dx,z+side,'#94b2bf',side<0?0:Math.PI);
+        for(const [i,[x]] of TRAY_RETURN.entries()){
+          box(x,.62,12.49,1.24,1.05,.88,'#879d96');
+          box(x,1.18,12.49,1.3,.1,.92,'#c5d1ca');
+          box(x,1.245,12.49,i===1?.26:.68,.03,.64,'#526861');
+          label(['잔반','수저','식판'][i],x,1.62,12.62,'#435e57',.32);
         }
-        box(16.8,1.15,11.5,.8,2.2,.6,'#9cad97');label('WATER / RETURN',16.8,2.7,11.5,'#547660',.4);
+        label('퇴식구',2.2,2.24,12.66,'#435e57',.47);
+        const lounge=DINING_LOUNGE;
+        const loungeDepth=lounge.back-lounge.front,loungeZ=(lounge.front+lounge.back)/2;
+        box((lounge.left+lounge.right)/2,.3,loungeZ,lounge.right-lounge.left,.09,loungeDepth,'#ae8259');
+        for(let x=lounge.left+.17;x<lounge.right;x+=.42)box(x,.35,loungeZ,.018,.008,loungeDepth-.12,'#876242');
+        for(const [a,b] of [[lounge.left,8.42],[8.42,11.2],[11.2,14.4],[14.4,lounge.right]]){
+          glassWall((a+b)/2,lounge.front,b-a,.06);
+        }
+        const {z:doorZ,width:doorWidth}=CAFE_DINING_DOOR;
+        for(const [a,b] of [[lounge.front,doorZ-doorWidth/2],[doorZ+doorWidth/2,lounge.back]]){
+          glassWall(lounge.left,(a+b)/2,.06,b-a);
+        }
+        box((lounge.left+lounge.right)/2,1.52,12.9,lounge.right-lounge.left,3.04,.17,'#244438');
+        box(10.8,1.7,12.79,7.3,1.94,.08,'#513e30');
+        for(let x=7.2;x<=14.4;x+=.22)box(x,1.7,12.72,.075,1.94,.08,'#8b6043');
+        box(10.8,2.74,12.7,7.36,.07,.09,warmLight).castShadow=false;
+        box(10.8,.44,12.12,7.13,.44,.92,'#47392d');
+        box(10.8,.72,12.06,7.22,.17,1.04,'#435c42');
+        box(10.8,1.04,12.49,7.22,.6,.23,'#435c42');
+        for(let x=7.35;x<14.35;x+=.58)box(x,1.04,12.36,.025,.58,.025,'#344a35');
+        for(const x of [10.18,12.93]){
+          cylinder(x,.98,10.65,.69,.69,.1,'#755139');
+          cylinder(x,.59,10.65,.07,.07,.68,'#353b35');
+          cylinder(x,.26,10.65,.34,.34,.08,'#353b35');
+          chair(x,9.68,'#b28157');
+          pendant(x,10.65,'#252f2a');
+        }
+        box(9.1,.355,6.4,5.1,.015,3.5,'#d0b49a');
+        box(7.15,.53,6.4,.92,.32,2.5,'#72503c');box(6.75,.84,6.4,.2,.65,2.5,'#72503c');
+        box(11.05,.53,6.4,.92,.32,2.5,'#415846');box(11.45,.84,6.4,.2,.65,2.5,'#415846');
+        box(9.1,.55,6.4,1.38,.1,.88,'#835d3f');
+        for(const x of [8.6,9.6])box(x,.38,6.4,.08,.26,.65,'#343731');
+        pendant(9.1,6.4,'#29382c');
+        for(const [x,z] of [[6.5,12.12],[15.05,12.1]]){
+          box(x,.45,z,.62,.47,.62,'#a38b73');
+          box(x,1.26,z,.07,1.57,.07,'#74664f');
+          sphere(x,2,z,.49,'#6d865e',scene,[.92,1.12,.89]);
+          sphere(x-.21,1.62,z+.11,.32,'#879a72');
+          sphere(x+.23,1.77,z+.06,.37,'#7f976c');
+        }
       }else{
         box(PANTRY_ROOM.centerX,.23,PANTRY_ROOM.back-PANTRY_ROOM.depth/2,PANTRY_ROOM.floorWidth,.04,PANTRY_ROOM.depth,'#d7dbd0');
       }
@@ -348,29 +399,134 @@ export function createOffice(canvas,sim,onSelect){
     departmentObjects.push({floor:2,objects:scene.children.filter(o=>!before.has(o))});
   }
   const cafeteriaFood=[],kitchenFlames=[],kitchenOfficeDoors=[],cafeDoors=[];
+  const freightDoor=new THREE.Group(),freightTruck=new THREE.Group();
+  let freightDoorOpen=0;
+  const freightDoorLeaves=[],truckDoors=[],kitchenBoxes=[],cafeBoxes=[],truckBoxes=[];
+  const cardboardPile=[],cafeCardboardPile=[],recycledCardboard=[],kitchenDropBoxes=[];
+  const displayRefills=[];
+  let deliveryReceipt,officeReceipt;
   {
     const before=new Set(scene.children);
+    const {door:[bayX,bayZ],width,truckRearX,kitchenStock,kitchenDrop,cafeStock,cafeStorage,kitchenGroups,cafeGroups}=LOADING_BAY;
+    box(36,-.34,bayZ,12,.68,6.6,'#85908f');
+    for(const z of [bayZ-2,bayZ+2]){
+      box(35,.012,z,9,.025,.08,'#e5bd59');
+      box(bayX+.42,.54,z,.18,1.08,.18,'#d6a943');
+    }
+    label('하역장',bayX-.8,3.46,bayZ,'#455d5d',.52);
+    freightDoor.position.set(bayX,0,bayZ);scene.add(freightDoor);
+    for(const side of [-1,1]){
+      box(0,1.46,side*width/2,.24,2.92,.12,'#425357',freightDoor);
+      const leaf=new THREE.Group();leaf.position.z=side*width/4;freightDoor.add(leaf);
+      box(0,1.46,0,.14,2.92,width/2,'#697d82',leaf);
+      box(-.078,.36,0,.025,.55,width/2-.04,'#8a9b9e',leaf);
+      box(-.12,1.35,-side*.43,.07,.3,.08,'#c9d0cc',leaf);
+      freightDoorLeaves.push({leaf,side});
+    }
+    freightTruck.position.set(truckRearX,0,bayZ);scene.add(freightTruck);
+    box(2.95,.66,0,6.1,.27,2.22,'#3e5158',freightTruck);
+    box(5.45,1.55,0,2,1.75,2.3,'#829ead',freightTruck);
+    box(6.47,1.98,0,.04,.65,1.98,'#374e58',freightTruck);
+    box(2.05,2.96,0,4.1,.13,2.4,'#dbe2df',freightTruck);
+    box(4.04,1.89,0,.12,2.05,2.36,'#dbe2df',freightTruck);
+    for(const side of [-1,1]){
+      box(2.05,1.89,side*1.17,4.1,2.05,.12,'#dbe2df',freightTruck);
+      box(.02,.75,side*.92,.08,.16,.25,'#b8574b',freightTruck);
+      for(const x of [1,5.6])sphere(x,.42,side*1.1,.46,'#2c3639',freightTruck,[1,1,.48]);
+      const hinge=new THREE.Group();hinge.position.z=side*1.16;freightTruck.add(hinge);
+      box(0,1.89,-side*.58,.12,2.04,1.16,'#a8b8b8',hinge);
+      box(-.09,1.86,-side*.96,.06,1.7,.055,'#657b80',hinge);
+      truckDoors.push({hinge,side});
+    }
+    const freightBox=(x,y,z,color,parent=scene,unpack=false)=>{
+      const group=new THREE.Group();group.position.set(x,y,z);parent.add(group);
+      group.scale.setScalar(2);
+      if(!unpack){
+        box(0,.19,0,.58,.38,.48,color,group);
+        box(0,.386,0,.09,.015,.48,'#e8d6ad',group);
+        return group;
+      }
+      const carton=new THREE.Group(),contents=new THREE.Group();group.add(carton,contents);
+      box(0,.025,0,.58,.05,.48,color,carton);
+      for(const side of [-1,1]){
+        box(side*.27,.19,0,.04,.38,.48,color,carton);
+        box(0,.19,side*.22,.58,.38,.04,color,carton);
+      }
+      const flaps=[-1,1].map(side=>{
+        const hinge=new THREE.Group();hinge.position.set(0,.38,side*.22);carton.add(hinge);
+        box(0,0,-side*.11,.58,.025,.22,color,hinge);
+        return {hinge,side};
+      });
+      for(const offset of [-.14,.14]){
+        const itemColor=color==='#b69260'?(offset<0?'#71975f':'#d6944f'):(offset<0?'#ebdbbb':'#775541');
+        box(offset,.115,0,.23,.23,.3,itemColor,contents);
+      }
+      return {group,carton,contents,flaps};
+    };
+    kitchenGroups.forEach((group,slot)=>{
+      const [x]=kitchenStock[slot];
+      box(x,.66,-7,3.6,.12,1.04,'#aebfba');
+      for(const offset of [-1.67,1.67])box(x+offset,.39,-7,.07,.54,.82,'#728780');
+      group.forEach((i,column)=>{
+        kitchenBoxes[i]=freightBox(x+(column-(group.length-1)/2)*1.19,.72,-7,'#b69260',scene,true);
+        kitchenDropBoxes[i]=freightBox(kitchenDrop[slot][0],.18+column*.77,kitchenDrop[slot][1],'#b69260');
+      });
+    });
+    box(10.02,1.3,-6.45,.75,2.3,.97,'#a7b9b4');
+    box(10.02,1.3,-5.94,.68,2.16,.09,'#d5e0d9');
+    box(9.79,1.38,-5.88,.07,.4,.08,'#657a73');
+    label('식자재 보관',8.65,3,-6.9,'#435e57',.45);
+    for(const i of kitchenGroups.flat()){
+      truckBoxes.push(freightBox(.65+((i>>1)%3)*1.19,.8+(i>=6?.76:0),(i%2===0?-.52:.52),'#b69260',freightTruck));
+    }
+    cafeGroups.forEach((group,slot)=>group.forEach((i,level)=>{
+      const [x,z]=cafeStock[slot];
+      const stage=[x,.18+level*.77,z];
+      const [storageX]=cafeStorage[slot];
+      cafeBoxes[i]={...freightBox(...stage,'#9c794f',scene,true),stage,unpack:[storageX,.36,11.86],shelf:[storageX,1.08+level*.49,12.41]};
+    }));
+    const [recycleX,recycleZ]=LOADING_BAY.recycling;
+    box(32.6,-.34,-1.69,5.2,.68,2.62,'#9aa49d');
+    for(const [i,caption] of ['종이','플라스틱','캔'].entries()){
+      const x=recycleX+1.04+i*.92,z=recycleZ-.89;
+      box(x,.57,z,.71,.8,.77,['#799778','#7495ab','#b39b6b'][i]);
+      box(x,1,z,.76,.08,.82,'#ccd5ca');
+      box(x,1.046,z,.39,.02,.15,'#475952');
+      label(caption,x,1.24,z,'#435e57',.26);
+    }
+    label('분리수거장',recycleX+1.43,2.2,recycleZ-.89,'#435e57',.45);
+    for(const [pile,[x,z],count] of [[cardboardPile,LOADING_BAY.cardboard,kitchenGroups.flat().length],[cafeCardboardPile,LOADING_BAY.cafeCardboard,cafeGroups.flat().length],[recycledCardboard,[recycleX,recycleZ-.93],kitchenGroups.flat().length+cafeGroups.flat().length]]){
+      for(let i=0;i<count;i++){
+        const sheet=box(x,.35+i*.062,z,1.06,.055,.73,i%2?'#b08a59':'#c39b68');
+        sheet.rotation.y=(i%3-1)*.08;
+        pile.push(sheet);
+      }
+    }
     box(0,-.32,0,36,.64,26,'#b9b7a8');box(0,.13,0,35.8,.1,25.8,'#e8e3d2');
     box(0,1.5,-12.8,36,3,.16,'#c8d5c5');box(-17.9,1.5,0,.16,3,26,'#c8d5c5');
     label('사내식당',0,3.4,-11.8,'#547660',.85);
     
     
     const boundary=CAFETERIA.kitchenBoundary;
-    box(0,.22,-13+CAFETERIA.kitchenDepth/2,35.7,.08,CAFETERIA.kitchenDepth,'#c4d3d2');
-    for(let x=-17;x<18;x++)box(x,.266,-13+CAFETERIA.kitchenDepth/2,.015,.006,CAFETERIA.kitchenDepth,'#a8bab8');
+    const kitchenFloor=.26,worktop=1.04,worktopThickness=.1;
+    const cabinetHeight=worktop-kitchenFloor-worktopThickness;
+    const cabinetY=kitchenFloor+cabinetHeight/2;
+    box(0,.22,-13+CAFETERIA.kitchenDepth/2,35.7,.08,CAFETERIA.kitchenDepth,'#b4bcc0');
+    for(let x=-17;x<18;x++)box(x,.266,-13+CAFETERIA.kitchenDepth/2,.018,.006,CAFETERIA.kitchenDepth,'#89969b');
+    for(let z=-12;z<boundary;z++)box(0,.266,z,35.7,.006,.018,'#89969b');
+    box(-3.8,1.62,-12.68,27.6,2.75,.04,'#e4e9e6');
     const counterEnd=DIETITIAN_OFFICE.staffPassage.left;
     box((-17.5+counterEnd)/2,.65,boundary,counterEnd+17.5,1.3,.15,'#d3dfdc');
     // Separate self-service buffet with a tray rail and glass sneeze guards.
-    box(-4.25,.75,-3.65,22.5,1.4,1.2,'#708774');
-    box(-4.25,1.49,-3.65,22.7,.12,1.35,'#e3d7be');
-    label('SELF BUFFET / RICE / MAIN / SALAD / SIDES',-4,2.9,-3.65,'#446c55',.57);
+    box(-4.25,.75,-3.65,22.5,1.4,1.2,'#788d92');
+    box(-4.25,1.49,-3.65,22.7,.12,1.35,'#d7e2e3');
+    for(const [i,x] of [-12,-6,0,6].entries())label(['밥','국·메인','채소','반찬'][i],x,2.9,-3.65,'#234b55',.43);
     // Clear opening between the serving counter and office: no countertop across it.
     box(DIETITIAN_OFFICE.staffPassage.center,.29,boundary,DIETITIAN_OFFICE.staffPassage.right-counterEnd,.035,3.2,'#d6ddd0');
     
     
     for(const x of [-12,-6,0,6]){
-      box(x,.83,-10.8,3.8,1.6,1.4,'#a6b2b1');box(x,1.68,-10.8,4,.12,1.5,'#dce2df');
-      box(x,3.1,-10.8,4.2,.28,1.8,'#8a9998');box(x,2.1,-6,3.4,.12,1,'#a8b6b3');
+      box(x,3.1,-10.8,4.2,.28,1.8,'#8a9998');
       box(x,1.57,-3.65,2.2,.08,.7,'#697e78');
       box(x,1.65,-3.65,2.5,.17,.95,'#c7d1c9');
       box(x,1.75,-3.65,2.22,.04,.74,'#627b70');
@@ -436,19 +592,45 @@ export function createOffice(canvas,sim,onSelect){
       box(x,1.35,5.95,.8,2.4,.7,'#8c9f93');box(x,1.35,6.32,.72,2.22,.04,'#cbd6ca');box(x+.2,1.3,6.37,.04,.28,.04,'#526c5c');
       label(String(i+1),x,2.1,6.4,'#547660',.2);
     }
-    box(roomX,.43,11.3,2.8,.55,2.2,'#819b87');box(roomX,.92,12.3,2.8,.7,.18,'#819b87');
-    box(roomX,.55,9.6,1.8,.12,.65,'#d9c3a0');
-    for(const z of CAFETERIA.tableZs)for(const x of CAFETERIA.tableXs){
-      box(x,.86,z,7,.12,1.25,'#e4e6dc');
-      for(const side of [-1,1]){
-        box(x+side*2.7,.43,z,.09,.8,1,'#7d8c8b');
-        for(const dx of [-2.2,0,2.2]){
-          const cx=x+dx,cz=z+side;
-          box(cx,.47,cz,.64,.1,.62,'#94b2bf');box(cx,.82,cz+side*.27,.64,.55,.08,'#94b2bf');
-          for(const leg of [-1,1])box(cx+leg*.23,.23,cz,.05,.44,.48,'#7d8c8b');
-
-        }
+    const [restX,restZ]=STAFF_ROOM.restCenter;
+    box(restX,.355,restZ,2.96,.07,2.45,'#a97a52');
+    for(let dx=-1.2;dx<=1.2;dx+=.3)box(restX+dx,.392,restZ,.015,.005,2.41,'#815b40');
+    for(const [index,[x,z]] of STAFF_ROOM.rest.entries()){
+      box(x,.413,z,.67,.06,.62,index%2?'#a4865d':'#667e68');
+      box(x,.444,z,.58,.022,.53,index%2?'#b59772':'#7a907b');
+    }
+    const diningColors=['#357c9a','#cf694d','#d6a440','#3e8c76'];
+    const diningFloors=['#c5dce5','#ecd0bf','#efe0b9','#c7dfd2'];
+    box(-6,.197,5.25,21.8,.028,13.7,'#f2ece1');
+    for(const [index,[x,z]] of CAFETERIA.tables.entries()){
+      const colorIndex=index%diningColors.length;
+      const accent=diningColors[colorIndex];
+      const radius=CAFETERIA.tableRadius;
+      cylinder(x,.222,z,2.2,2.2,.022,diningFloors[colorIndex]);
+      cylinder(x,.84,z,radius,radius,.1,accent);
+      cylinder(x,.9,z,radius-.018,radius-.018,.04,'#f0e4d2');
+      cylinder(x,.53,z,.16,.22,.59,'#3d5357');
+      cylinder(x,.265,z,.61,.61,.065,'#3d5357');
+      pendant(x,z,accent,2.95);
+      for(const [seat,[cx,cz]] of CAFETERIA_SEATS.entries()){
+        if(cafeteriaSeatTable(seat)!==CAFETERIA.tables[index])continue;
+        const diningChair=new THREE.Group();diningChair.position.set(cx,0,cz);
+        diningChair.rotation.y=Math.atan2(x-cx,z-cz);scene.add(diningChair);
+        box(0,.47,0,.6,.1,.54,accent,diningChair);
+        box(0,.76,-.25,.6,.49,.08,accent,diningChair);
+        for(const dx of [-.23,.23])box(dx,.28,0,.05,.34,.43,'#3d5357',diningChair);
       }
+    }
+    box(-7.45,1.5,12.92,14.1,3,.13,'#e1d8c8');
+    const [receiptX,receiptZ]=KITCHEN_DELIVERY_RECEIPT.table;
+    deliveryReceipt=box(receiptX,.934,receiptZ,.3,.022,.24,'#fff5d9');
+    const [deskReceiptX,deskReceiptZ]=KITCHEN_DELIVERY_RECEIPT.desk;
+    officeReceipt=box(deskReceiptX,.944,deskReceiptZ,.27,.022,.22,'#fff5d9');
+    for(const [i,x] of [-13.2,-10.9,-8.6,-6.3,-4,-1.7].entries()){
+      const color=diningColors[i%diningColors.length];
+      box(x,1.7,12.78,2.28,2.46,.11,color);
+      cylinder(x,1.7,12.69,.69,.69,.055,'#f4e9d8').rotation.x=Math.PI/2;
+      box(x,1.7,12.65,.75,.75,.035,color).rotation.z=Math.PI/4;
     }
     
 
@@ -457,44 +639,54 @@ export function createOffice(canvas,sim,onSelect){
       for(const side of [-1,1]){box(x+side*.4,1.55,-10.76,.77,2.88,.09,'#d8dfdc');box(x+side*.12,1.55,-10.66,.045,.65,.07,'#6c7d78');}
     }
     for(const x of [-12,-6,0,6]){
-      box(x,.8,-10.8,3.3,1.5,1.3,'#727f7d');
+      box(x,cabinetY,-10.8,3.8,cabinetHeight,1.4,'#727f7d');
+      box(x,worktop-worktopThickness/2,-10.8,4,worktopThickness,1.5,'#dce2df');
+      box(x,.82,-10.04,3.8,.19,.09,'#66777c');
+      for(const dx of [-1.35,-.9,0,.9,1.35])cylinder(x+dx,.82,-9.97,.045,.045,.065,'#303d42').rotation.x=Math.PI/2;
       for(const dx of [-.7,.7]){
-        box(x+dx,1.61,-10.8,.9,.06,.9,'#354642');
+        box(x+dx,worktop+.025,-10.8,.9,.05,.9,'#354642');
         for(let i=0;i<10;i++){
           const angle=i*Math.PI/5;
           const flameMaterial=new THREE.MeshBasicMaterial({color:i%2?'#ffad38':'#53bcff',toneMapped:false});
           const flame=new THREE.Mesh(new THREE.ConeGeometry(.09,.4,7),flameMaterial);
-          flame.position.set(x+dx+Math.cos(angle)*.48,1.85,-10.8+Math.sin(angle)*.48);
+          flame.position.set(x+dx+Math.cos(angle)*.48,worktop+.2,-10.8+Math.sin(angle)*.48);
           scene.add(flame);kitchenFlames.push(flame);
         }
-        sphere(x+dx,2,-10.8,.43,'#afbcba',scene,[1,.6,1]);
-        box(x+dx,.96,-10.08,.14,.14,.06,'#263d36');
+        cylinder(x+dx,worktop+.3,-10.8,.45,.4,.49,'#afbcba');
+        cylinder(x+dx,worktop+.56,-10.8,.48,.48,.06,'#d8e2e1');
+        box(x+dx,worktop+.62,-10.8,.23,.07,.1,'#536467');
+        for(const side of [-1,1])box(x+dx,worktop+.33,-10.8+side*.46,.27,.07,.17,'#697a7d');
       }
-      box(x,2.75,-11.6,.28,.65,.25,'#8c9a98');
+      box(x,3.27,-11.6,.78,.6,.68,'#8c9a98');
+      box(x,3.03,-9.94,4.2,.15,.12,'#64797c');
+      for(const dx of [-1.2,-.6,0,.6,1.2])box(x+dx,2.94,-10.8,.32,.035,1.12,'#687b7e');
     }
-    box(8.7,1.1,-11.2,2.4,1.7,1.4,'#a7b9b5');box(8.7,2,-11.2,2.3,.12,1.25,'#e1e8e3');
-    for(const x of [8.1,9.3])sphere(x,2.03,-11.2,.44,'#798f8b',scene,[1,.1,1]);
+    box(8.7,cabinetY,-11.2,2.4,cabinetHeight,1.4,'#a7b9b5');box(8.7,worktop-.05,-11.2,2.3,.1,1.25,'#e1e8e3');
+    for(const x of [8.1,9.3])sphere(x,worktop,-11.2,.44,'#798f8b',scene,[1,.1,1]);
     // Stainless preparation stations: sinks, cutting boards, knives and produce.
     for(const x of [-12,-6,0,6]){
-      box(x,1.02,-6,3.4,1.8,1,'#b8c5c1');
-      box(x-.9,2.12,-6,.95,.04,.75,'#ece4c5');
-      box(x-.8,2.16,-6,.65,.035,.35,'#89a782');
-      for(let i=0;i<3;i++)sphere(x-.98+i*.2,2.23,-6,.11,'#91b575',scene,[1,.8,1]);
-      box(x+.05,2.16,-6,.04,.035,.55,'#5d6d65');box(x+.05,2.19,-6.28,.055,.04,.18,'#cbd5d1');
-      sphere(x+.95,2.13,-6,.37,'#6c8984',scene,[1.2,.12,1]);
-      box(x+.95,2.38,-5.55,.06,.5,.06,'#718b85');box(x+.95,2.62,-5.73,.06,.06,.36,'#718b85');
-      for(const side of [-1,1])box(x+side*1.2,.45,-6,.08,.8,1,'#788e85');
+      box(x,worktop-.05,-6,3.4,.1,1,'#a8b6b3');
+      for(const dx of [-1.48,1.48])for(const dz of [-.4,.4])box(x+dx,cabinetY,-6+dz,.08,cabinetHeight,.08,'#788e85');
+      box(x,.46,-6,3.1,.06,.88,'#b8c5c1');
+      box(x-.9,worktop+.022,-6,.95,.04,.75,'#ece4c5');
+      box(x-.8,worktop+.06,-6,.65,.035,.35,'#89a782');
+      for(let i=0;i<3;i++)sphere(x-.98+i*.2,worktop+.13,-6,.11,'#91b575',scene,[1,.8,1]);
+      box(x+.05,worktop+.06,-6,.04,.035,.55,'#5d6d65');box(x+.05,worktop+.09,-6.28,.055,.04,.18,'#cbd5d1');
+      sphere(x+.95,worktop,-6,.37,'#6c8984',scene,[1.2,.12,1]);
+      box(x+.95,worktop+.15,-5.55,.06,.3,.06,'#718b85');box(x+.95,worktop+.3,-5.73,.06,.06,.36,'#718b85');
     }
     // Wall tiles, extraction ducts, drains and a dishwashing station.
-    for(let x=-17;x<18;x+=1.2)box(x,1.6,-12.69,.018,2.6,.018,'#b3c4bc');
-    for(const y of [.4,1,1.6,2.2,2.8])box(0,y,-12.68,35.6,.018,.018,'#b3c4bc');
+    for(let x=-17;x<10;x+=.6)box(x,1.62,-12.65,.018,2.75,.014,'#b3c4bc');
+    for(const y of [.4,.85,1.3,1.75,2.2,2.65])box(-3.8,y,-12.65,27.6,.018,.014,'#b3c4bc');
     box(-3,3.55,-11.8,26,.5,.75,'#98aaa3');
     for(const x of [-12,-6,0,6]){
       box(x,.29,-8.55,2,.025,.28,'#798e86');
       for(let i=0;i<9;i++)box(x-.9+i*.22,.31,-8.55,.035,.015,.25,'#455e54');
-      box(x+1.35,2.36,-6,.16,.22,.22,'#ded5bb');
+      box(x+1.35,worktop+.11,-6,.16,.22,.22,'#ded5bb');
     }
-    box(-16,1,-6.1,2.2,1.8,1.5,'#b3c5bc');box(-16,1.95,-6.1,2.1,.12,1.4,'#dce5dc');
+    box(-16,cabinetY,-6.1,2.2,cabinetHeight,1.5,'#b3c5bc');box(-16,worktop-.05,-6.1,2.1,.1,1.4,'#dce5dc');
+    box(-16,cabinetY,-5.32,1.75,cabinetHeight-.12,.08,'#8b9da1');box(-16,.78,-5.26,1.55,.07,.09,'#4d656b');
+    box(-15.37,.89,-5.28,.27,.08,.035,'#234b55');
     box(-16,2.36,-6.6,1.7,.7,.12,'#92a89e');
     for(let i=0;i<8;i++)box(-16.6+i*.17,2.5,-6.3,.04,.4,.55,'#e7eee3');
     const pickup=box(-16,.7,-2.5,2.4,1.2,1.3,'#b4c6bf');
@@ -503,18 +695,17 @@ export function createOffice(canvas,sim,onSelect){
     // Cafe directly opposite the elevator bank; the central entrance faces the landing.
     const cafeWidth=CAFE.bounds.right-CAFE.bounds.left,cafeLength=CAFE.bounds.back-CAFE.bounds.front;
     const cafeX=(CAFE.bounds.left+CAFE.bounds.right)/2,cafeZ=(CAFE.bounds.front+CAFE.bounds.back)/2;
-    box(cafeX,.3,cafeZ,cafeWidth,.09,cafeLength,'#bca98d');
-    for(let x=CAFE.bounds.left+.3;x<CAFE.bounds.right;x+=.65)box(x,.35,cafeZ,.015,.008,cafeLength-.1,'#a59176');
-    const sideDoorZ=CAFE.sideEntry[1],sideDoorWidth=1.8;
-    const sideBack=sideDoorZ+sideDoorWidth/2,sideFront=sideDoorZ-sideDoorWidth/2;
-    glassWall(CAFE.bounds.left,(CAFE.bounds.front+sideFront)/2,.06,sideFront-CAFE.bounds.front);
-    glassWall(CAFE.bounds.left,(sideBack+CAFE.bounds.back)/2,.06,CAFE.bounds.back-sideBack);
-    const sideDoor=new THREE.Group();sideDoor.position.set(CAFE.bounds.left,0,sideDoorZ);scene.add(sideDoor);
-    box(0,1.45,0,.07,2.9,sideDoorWidth,glass,sideDoor).castShadow=false;
-    for(const side of [-1,1])box(0,1.45,side*sideDoorWidth/2,.09,2.9,.06,'#718b85',sideDoor);
-    box(0,2.91,0,.1,.08,sideDoorWidth,'#718b85',sideDoor);
-    box(-.09,1.3,.58,.06,.45,.05,'#526c5c',sideDoor);
-    cafeDoors.push({group:sideDoor,x:CAFE.bounds.left,z:sideDoorZ,axis:'z',open:0});
+    box(cafeX,.3,cafeZ,cafeWidth,.09,cafeLength,'#ae8259');
+    for(let x=CAFE.bounds.left+.3;x<CAFE.bounds.right;x+=.42)box(x,.35,cafeZ,.015,.008,cafeLength-.1,'#876242');
+    glassWall(CAFE.bounds.left,(DINING_LOUNGE.front+CAFE.bounds.front)/2,.06,CAFE.bounds.front-DINING_LOUNGE.front);
+    const diningDoor=CAFE_DINING_DOOR,halfDiningDoor=diningDoor.width/2;
+    const diningPanel=new THREE.Group();
+    diningPanel.position.set(diningDoor.x,0,diningDoor.z);scene.add(diningPanel);
+    box(0,1.48,0,.07,2.84,diningDoor.width,glass,diningPanel).castShadow=false;
+    for(const side of [-1,1])box(0,1.48,side*halfDiningDoor,.09,2.84,.065,'#718b85',diningPanel);
+    box(0,2.9,0,.1,.08,diningDoor.width,'#718b85',diningPanel);
+    box(-.07,1.3,-.55,.07,.38,.055,'#526c5c',diningPanel);
+    cafeDoors.push({group:diningPanel,x:diningDoor.x,z:diningDoor.z,axis:'z',travel:1.72,dining:true,open:0});
     glassWall(CAFE.bounds.right,cafeZ,.06,cafeLength);
     glassWall(cafeX,CAFE.bounds.back,cafeWidth,.06);
     const doorX=CAFE.entry[0],doorWidth=1.8,front=CAFE.bounds.front;
@@ -527,25 +718,105 @@ export function createOffice(canvas,sim,onSelect){
     box(0,2.91,0,doorWidth,.08,.1,'#718b85',cafeDoor);
     box(.58,1.3,-.09,.05,.45,.06,'#526c5c',cafeDoor);
     cafeDoors.push({group:cafeDoor,x:doorX,z:front,open:0});
-    label('CAFE',CAFE.entry[0],3.25,front,'#446c55',.6);
-    const cafeOffset=CAFE.bounds.left-5.8;
-    const cafeBox=(x,...args)=>box(x+cafeOffset,...args),cafeSphere=(x,...args)=>sphere(x+cafeOffset,...args);
-    cafeBox(13.55,.77,10.8,6.1,1.45,1,'#708774');
-    cafeBox(13.55,1.55,10.8,6.2,.12,1.15,'#e3d7be');
-    for(let x=10.65;x<16.6;x+=.3)cafeBox(x,.8,10.28,.04,1.3,.025,'#8da18a');
-    cafeBox(12,1.85,10.8,.6,.5,.4,'#334e41');cafeBox(12,1.85,10.56,.48,.35,.03,'#b5d6b5');
-    cafeBox(15,1.9,10.9,1.4,.6,.75,'#526c5c');cafeBox(15,2.25,10.9,1.45,.1,.8,'#aebeb0');
-    for(const x of [14.65,15.3]){cafeBox(x,1.7,10.53,.07,.26,.18,'#b7c8bb');cafeSphere(x,1.66,10.38,.12,'#fff7e2',scene,[1,.85,1]);}
-    cafeBox(13.5,1.85,10.95,.45,.55,.5,'#8a9e89');cafeSphere(13.5,2.3,10.95,.2,'#6a5543',scene,[1,1.3,1]);
-    cafeBox(14.2,1.05,12.45,4.4,2.1,.45,'#9cad97');
-    for(const x of [12.5,13.4,14.3,15.2,16.1]){cafeBox(x,2.18,12.45,.7,.08,.4,'#dbe1ce');cafeSphere(x,2.37,12.4,.12,'#b7c7a5');}
-    for(let i=0;i<7;i++)cafeBox(16,1.65+i*.05,10.65,.2,.045,.2,'#fff7df');
+    box(doorX,3.23,front,4.6,.54,.14,'#244438');
+    label('리틀 오피스 커피',doorX,3.23,front-.09,'#fff0d7',.47);
+    for(const [x,title,tag,background,ink,drink] of [
+      [doorX-1.85,'아이스 아메리카노','깔끔한 에스프레소','#163e36','#f7e9c7','#895333'],
+      [doorX+1.85,'카페라테','고소한 우유와 에스프레소','#ead0ab','#4e2d26','#bb794b'],
+    ]){
+      const poster=document.createElement('canvas');poster.width=256;poster.height=448;
+      const ctx=poster.getContext('2d');
+      ctx.fillStyle=background;ctx.fillRect(0,0,256,448);
+      ctx.strokeStyle=ink;ctx.lineWidth=2;ctx.strokeRect(12,12,232,424);
+      ctx.fillStyle=ink;ctx.textAlign='center';ctx.font='bold 17px sans-serif';
+      ctx.fillText('LITTLE OFFICE COFFEE',128,63);
+      ctx.beginPath();ctx.arc(128,208,77,0,Math.PI*2);ctx.fill();
+      ctx.fillStyle=drink;ctx.beginPath();ctx.moveTo(80,167);ctx.lineTo(176,167);
+      ctx.lineTo(160,263);ctx.lineTo(96,263);ctx.closePath();ctx.fill();
+      ctx.fillStyle='#fff0dc';ctx.fillRect(77,162,102,10);
+      ctx.fillStyle=ink;ctx.font='bold 28px "Malgun Gothic", sans-serif';ctx.fillText(title,128,335);
+      ctx.font='16px "Malgun Gothic", sans-serif';ctx.fillText(tag,128,369);
+      const map=new THREE.CanvasTexture(poster);map.colorSpace=THREE.SRGBColorSpace;
+      const banner=new THREE.Mesh(new THREE.PlaneGeometry(.98,1.72),new THREE.MeshBasicMaterial({map}));
+      banner.rotation.y=Math.PI;banner.position.set(x,1.25,front-.46);scene.add(banner);
+      box(x,1.25,front-.42,1.02,1.76,.07,'#493d32');
+      box(x,.27,front-.4,1.05,.12,.38,'#493d32');
+    }
+    const bar=CAFE_BAR,barWidth=bar.right-bar.left,barDepth=bar.back-bar.front;
+    const barX=(bar.left+bar.right)/2,barZ=(bar.front+bar.back)/2;
+    box(barX,.9,barZ,barWidth-.04,1.18,barDepth-.07,'#214237');
+    box(barX,1.54,barZ,barWidth,.12,barDepth,'#563d30');
+    const returnLength=bar.front-bar.returnFront;
+    const returnX=bar.right-barDepth/2,returnZ=bar.returnFront+returnLength/2;
+    box(returnX,.9,returnZ+.02,barDepth-.04,1.18,returnLength-.04,'#214237');
+    box(returnX,1.54,returnZ,barDepth,.12,returnLength,'#563d30');
+    for(let z=bar.returnFront+.11;z<bar.front;z+=.17)box(bar.right-.03,.9,z,.035,1.12,.055,'#3c5d47');
+    box(bar.right-.02,1.42,returnZ,.024,.04,returnLength-.1,warmLight).castShadow=false;
+    for(let x=bar.left+.12;x<bar.right-.05;x+=.17)box(x,.9,bar.front+.028,.055,1.12,.035,'#3c5d47');
+    box(barX,1.42,bar.front+.02,barWidth-.1,.04,.024,warmLight).castShadow=false;
+    const rearCounterEnd=CAFE_STOCKROOM.left-1.85;
+    const rearCounterX=(bar.left+rearCounterEnd)/2,rearCounterWidth=rearCounterEnd-bar.left;
+    box(rearCounterX,.9,12.45,rearCounterWidth,.99,.65,'#35453a');
+    box(rearCounterX,1.43,12.45,rearCounterWidth,.09,.65,'#624a39');
+    const workDepth=12.125-bar.back;
+    box(barX,.36,bar.back+workDepth/2,barWidth,.025,workDepth,'#445a4e');
+    for(const [caption,x] of [['주문',CAFE.order[0]],['픽업',CAFE.pickup[0]]]){
+      pendant(x,barZ,'#2a332d',2.97);
+      box(x,3.29,11.02,1.47,.42,.1,'#24332b');
+      label(caption,x,3.29,10.94,'#f7e7c9',.32);
+    }
+    const registerX=CAFE.order[0];
+    box(registerX,1.85,barZ,.51,.48,.38,'#334e41');box(registerX,1.85,barZ-.21,.41,.34,.025,'#b5d6b5');
+    const machineX=CAFE.staff[1][0];
+    box(machineX,1.9,barZ,1.16,.6,.74,'#465e52');box(machineX,2.25,barZ,1.23,.1,.8,'#aebeb0');
+    for(const dx of [-.25,.25])cylinder(machineX+dx,1.7,barZ-.43,.086,.068,.2,'#f7eee0');
+    const grinderX=CAFE.pickup[0]-.38;
+    box(grinderX,1.82,barZ,.36,.44,.4,'#637b67');sphere(grinderX,2.15,barZ,.16,'#6a5543',scene,[1,1.25,1]);
+    const sinkX=bar.left+.95;
+    box(sinkX,1.49,12.42,.8,.028,.43,'#829797');
+    box(sinkX,1.65,12.62,.046,.35,.045,'#a3ada9');box(sinkX,1.82,12.53,.046,.045,.22,'#a3ada9');
+    for(let i=0;i<6;i++)cylinder(CAFE.pickup[0]+.12,1.64+i*.055,barZ-.33,.11,.1,.04,'#fff7df');
+
+    const stockroom=CAFE_STOCKROOM;
+    const stockWidth=stockroom.right-stockroom.left,stockDepth=stockroom.back-stockroom.front;
+    const stockX=(stockroom.left+stockroom.right)/2,stockZ=(stockroom.front+stockroom.back)/2;
+    const halfStockDoor=stockroom.doorWidth/2;
+    box(stockX,.362,stockZ,stockWidth,.026,stockDepth,'#a9a9a0');
+    box(stockroom.right,1.69,stockZ,.12,2.68,stockDepth,'#315040');
+    for(const z of [stockroom.front,stockroom.back])box(stockX,1.69,z,stockWidth,2.68,.12,'#43584c');
+    for(const [start,end] of [[stockroom.front,stockroom.doorZ-halfStockDoor],[stockroom.doorZ+halfStockDoor,stockroom.back]]){
+      box(stockroom.left,1.69,(start+end)/2,.12,2.68,end-start,'#315040');
+    }
+    box(stockroom.left,2.88,stockroom.doorZ,.13,.3,stockroom.doorWidth,'#25392d');
+    label('재고 창고',stockroom.left-.1,2.88,stockroom.doorZ,'#fff0d7',.3);
+    const stockDoor=new THREE.Group();
+    stockDoor.position.set(stockroom.left-.085,0,stockroom.doorZ);scene.add(stockDoor);
+    box(0,1.52,0,.085,2.33,stockroom.doorWidth,'#526b53',stockDoor);
+    box(-.05,1.32,.43,.06,.24,.05,'#dcc59c',stockDoor);
+    cafeDoors.push({group:stockDoor,x:stockDoor.position.x,z:stockroom.doorZ,axis:'z',travel:-(stockroom.doorWidth+.07),open:0});
+    for(const [slot,[x]] of cafeStorage.entries()){
+      const chilled=slot===1||slot===2;
+      const finish=chilled?'#98aaa8':slot===0?'#82634a':'#556b57';
+      const width=slot===3?1:.82;
+      box(x,1.29,12.67,width,1.8,.12,finish);
+      for(const dx of [-1,1])box(x+dx*width/2,1.29,12.41,.06,1.8,.55,finish);
+      for(const y of [.67,1.05,1.54,1.98])box(x,y,12.41,width,.055,.55,finish);
+      if(chilled){
+        box(x,1.34,12.11,width-.09,1.26,.045,glass).castShadow=false;
+        box(x+width/2-.12,1.39,12.07,.04,.28,.045,'#415657');
+        box(x,.81,12.1,width-.07,.23,.055,finish);
+        box(x,2.04,12.11,width,.13,.07,'#57726e');
+      }
+      label(LOADING_BAY.cafeStockLabels[slot],x,2.19,12.02,'#fff3dc',.2);
+      if(slot===3)for(const dx of [-.24,0,.24])displayRefills.push(cylinder(x+dx,.79,12.42,.078,.065,.18,'#e4cdaa'));
+    }
     for(const [x,z] of CAFE.tables){
-      box(x,.75,z,1.25,.12,1.15,'#dfc7a3');box(x,.39,z,.12,.65,.12,'#5d7760');
-      for(const side of [-1,1])chair(x+side*.85,z,'#819b7e',side<0?Math.PI/2:-Math.PI/2);
+      cylinder(x,.75,z,.58,.58,.1,'#704d36');cylinder(x,.4,z,.065,.065,.62,'#343a32');
+      cylinder(x,.11,z,.31,.31,.08,'#343a32');
+      for(const side of [-1,1])chair(x+side*.85,z,'#7e563b',side<0?Math.PI/2:-Math.PI/2);
 
     }
-    cafeBox(17.2,.7,6.4,.5,1.3,.5,'#8c9e7e');cafeBox(17.2,1.38,6.4,.55,.08,.55,'#c6d0b7');
+    box(16.9,.7,3.5,.5,1.3,.5,'#8c9e7e');box(16.9,1.38,3.5,.55,.08,.55,'#c6d0b7');
     departmentObjects.push({floor:3,objects:scene.children.filter(o=>!before.has(o))});
   }
   // Restrooms occupy the unused west edge, clear of desks and the main corridor.
@@ -665,10 +936,13 @@ export function createOffice(canvas,sim,onSelect){
       else if(kind==='ladle'){box(.36,.83,.47,.04,.6,.04,'#8b9f95',tool);sphere(.36,.54,.47,.12,'#a8b8ad',tool,[1,.4,1]);}
       else if(kind==='knife'){box(.35,.82,.45,.05,.16,.07,'#5e7568',tool);box(.35,.66,.45,.025,.23,.15,'#dce5dd',tool);}
       else if(kind==='clipboard'){box(.2,.91,.43,.37,.5,.04,'#809c8a',tool);box(.2,.91,.46,.3,.4,.015,'#fffbed',tool);}
-      else {box(0,.79,.48,.62,.16,.43,kind==='wash'?'#c1d0c4':'#c8d9bc',tool);sphere(0,.9,.48,.17,kind==='food'?'#d9b06d':'#87ac72',tool,[1.6,.45,1]);}
+      else if(kind==='wash'){box(.35,.73,.46,.2,.05,.13,'#c8d7df',tool);}
+      else {box(0,.79,.48,.62,.16,.43,'#c8d9bc',tool);sphere(0,.9,.48,.17,kind==='food'?'#d9b06d':'#87ac72',tool,[1.6,.45,1]);}
     }
     const cargo=new THREE.Group();body.add(cargo);
     for(let i=0;i<5;i++){const parcel=box((i%2)*.32-.16,.62+Math.floor(i/2)*.22,.43,.35,.21,.3,'#c59c70',cargo);box(parcel.position.x,parcel.position.y+.11,.43,.08,.015,.3,'#e7d2ad',cargo);}
+    const foldedCargo=new THREE.Group();body.add(foldedCargo);
+    for(let i=0;i<6;i++)box(0,.62+i*.045,.43,.63,.04,.35,i%2?'#b08a59':'#c39b68',foldedCargo);
     const receipt=box(0,.85,.42,.36,.48,.025,'#fff8e9',body);
     const cart=new THREE.Group();body.add(cart);
     box(0,.26,1.55,1.45,.15,1.4,'#456b82',cart);
@@ -677,7 +951,7 @@ export function createOffice(canvas,sim,onSelect){
       for(const z of [1.05,2.05])sphere(side*.56,.13,z,.13,'#3d454b',cart,[1,1,.65]);
     }
     box(0,1.27,.92,1.25,.07,.07,'#596975',cart);
-    const bubble=speech(e);group.add(bubble.sprite);group.traverse(o=>o.userData.employee=e);scene.add(group);return {group,body,legs,arms,bubble,cargo,receipt,cart,mealTray,mealFoods,kitchenTools,uniformParts,torso,coffeeCup,employee:e};
+    const bubble=speech(e);group.add(bubble.sprite);group.traverse(o=>o.userData.employee=e);scene.add(group);return {group,body,legs,arms,bubble,cargo,foldedCargo,receipt,cart,mealTray,mealFoods,kitchenTools,uniformParts,torso,coffeeCup,employee:e};
   }
   const avatars=sim.employees.map(makeAvatar);
   const receivedParcels=new THREE.Group();scene.add(receivedParcels);
@@ -715,8 +989,55 @@ export function createOffice(canvas,sim,onSelect){
     overviewTitles.forEach(sprite=>sprite.visible=overview);overviewFloors.forEach(group=>group.visible=overview);sharedObjects.forEach(o=>o.visible=!overview&&sim.activeFloor!==3);
     const followed=[...sim.employees,...sim.visitors].find(e=>e.id===sim.followId&&e.visible);
     if(followed){sim.activeFloor=followed.floor;const target=new THREE.Vector3(followed.pos[0],0,followed.pos[1]);if(tracked!==followed.id){tracked=followed.id;previousTarget.copy(controls.target);camera.position.copy(controls.target.clone().add(camera.position.clone().sub(controls.target).normalize().multiplyScalar(30)));}const next=previousTarget.clone().lerp(target,0.08);camera.position.add(next.clone().sub(controls.target));controls.target.copy(next);previousTarget.copy(next);}else{sim.followId=null;tracked=null;}
-    const evening=Math.min(1,time/1100);sun.color.setRGB(1,0.96-evening*0.22,0.92-evening*0.3);sun.intensity=2.2-evening*.65;floorLabels.forEach(d=>{d.sprite.visible=overview||d.floor===sim.activeFloor;d.sprite.position.y=d.sprite.userData.floorBaseY+(overview?floorY(d.floor):0);});
+    const evening=THREE.MathUtils.clamp(time/1100,0,1);sun.color.setRGB(1,0.96-evening*0.22,0.92-evening*0.3);sun.intensity=2.2-evening*.65;floorLabels.forEach(d=>{d.sprite.visible=overview||d.floor===sim.activeFloor;d.sprite.position.y=d.sprite.userData.floorBaseY+(overview?floorY(d.floor):0);});
     departmentObjects.forEach(d=>d.objects.forEach(o=>{o.visible=overview||d.floor===sim.activeFloor;o.position.y=o.userData.floorBaseY+(overview?floorY(d.floor):0);}));
+    const basementVisible=overview||sim.activeFloor===LOADING_BAY.floor;
+    const [kitchenDelivery,cafeDelivery]=sim.basementDeliveries??[];
+    deliveryReceipt.visible=basementVisible&&['waiting','collecting'].includes(kitchenDelivery?.receipt?.phase);
+    officeReceipt.visible=basementVisible&&kitchenDelivery?.receipt?.phase==='stored';
+    displayRefills.forEach((item,i)=>{item.visible=basementVisible&&i<(sim.cafe?.displayRefills??0);});
+    const parkedDelivery=sim.basementDeliveries?.find(d=>d.status!=='취소'&&d.arrivedAt!=null&&(d.departedAt==null||time-d.departedAt<5));
+    const departureTime=parkedDelivery?.departedAt==null?0:Math.max(0,time-parkedDelivery.departedAt);
+    freightTruck.visible=basementVisible&&!!parkedDelivery;
+    freightTruck.position.x=LOADING_BAY.truckRearX+Math.max(0,departureTime-1)*2.8;
+    const rearOpen=parkedDelivery?THREE.MathUtils.clamp(Math.min(time-parkedDelivery.arrivedAt,1-departureTime),0,1):0;
+    truckDoors.forEach(({hinge,side})=>{hinge.rotation.y=side*rearOpen*1.9;});
+    const [dockX,dockZ]=LOADING_BAY.door;
+    const doorInUse=[...sim.employees,...sim.visitors].some(e=>
+      e.visible&&e.floor===LOADING_BAY.floor&&e.path.length&&
+      Math.hypot(e.pos[0]-dockX,e.pos[1]-dockZ)<2.7&&
+      (e.pos[0]>dockX||e.path.some(([x,z])=>x===dockX&&z===dockZ)));
+    freightDoorOpen=THREE.MathUtils.lerp(freightDoorOpen,Math.max(rearOpen,doorInUse?1:0),.22);
+    freightDoorLeaves.forEach(({leaf,side})=>{leaf.position.z=side*LOADING_BAY.width*(.25+.48*freightDoorOpen);});
+    truckBoxes.forEach((o,i)=>{o.visible=parkedDelivery?.boxes[i]==='truck'&&!sim.visitors.some(e=>parkedDelivery.drivers.includes(e.id)&&e.carrying&&e.freight.box===i);});
+    let recycledCount=0;
+    for(const [pile,delivery,job] of [[cardboardPile,kitchenDelivery,sim.cardboard],[cafeCardboardPile,cafeDelivery,cafeDelivery?.cardboard]]){
+      const flattened=delivery?.boxes.filter(phase=>phase==='stored').length??0;
+      const collector=sim.employees.find(e=>e.id===job?.collector);
+      pile.forEach((sheet,i)=>{sheet.visible=basementVisible&&!job?.finished&&!collector?.carrying&&i<flattened;});
+      if(job?.finished)recycledCount+=job.count;
+    }
+    recycledCardboard.forEach((sheet,i)=>{sheet.visible=basementVisible&&i<recycledCount;});
+    kitchenDropBoxes.forEach((box,i)=>{box.visible=basementVisible&&kitchenDelivery?.boxes[i]==='staged';});
+    for(const [delivery,boxes] of [[kitchenDelivery,kitchenBoxes],[cafeDelivery,cafeBoxes]]){
+      boxes.forEach(({group,carton,contents,flaps,stage,unpack,shelf},i)=>{
+        const phase=delivery?.boxes[i];
+        if(shelf){
+          const stocked=phase==='recycling'||phase==='stored';
+          group.position.set(...(phase==='staged'?stage:stocked?shelf:unpack));
+          group.scale.setScalar(phase==='staged'?2:1.15);
+        }
+        group.visible=basementVisible&&(['opening','sorting','folding','recycling','stored'].includes(phase)||(delivery===cafeDelivery&&phase==='staged'));
+        carton.visible=['staged','opening','sorting','folding'].includes(phase);
+        contents.visible=['sorting','folding','recycling','stored'].includes(phase);
+        contents.position.x=THREE.MathUtils.lerp(contents.position.x,phase==='sorting'||phase==='folding'?.27:0,.12);
+        contents.scale.setScalar(.75);
+        carton.scale.y=THREE.MathUtils.lerp(carton.scale.y,phase==='folding'?.14:1,.16);
+        flaps.forEach(({hinge,side})=>{
+          hinge.rotation.x=THREE.MathUtils.lerp(hinge.rotation.x,side*(phase==='opening'||phase==='sorting'?2.15:0),.15);
+        });
+      });
+    }
     cafeteriaFood.forEach(o=>o.visible=(overview||sim.activeFloor===3)&&sim.time>=400&&sim.lunch?.status!=='done');
     kitchenFlames.forEach(o=>{o.visible=(overview||sim.activeFloor===3)&&sim.mode==='working'&&sim.time<400;o.scale.y=1.5+Math.sin(time*12+o.position.x)*.3;});
     for(const portal of elevatorPortals){
@@ -749,24 +1070,45 @@ export function createOffice(canvas,sim,onSelect){
     });
     doors.forEach(d=>{const nearby=[...sim.employees,...sim.visitors].some(e=>e.visible&&e.floor===(d.floor??sim.activeFloor)&&Math.abs(e.pos[0]-d.x)<1.6&&Math.abs(e.pos[1]-3.5)<2.1);d.open=THREE.MathUtils.lerp(d.open,nearby?1:0,0.15);d.group.position.x=d.x+d.open*(d.travel??1.4);});
     cafeDoors.forEach(d=>{
-      const nearby=[...sim.employees,...sim.visitors].some(e=>e.visible&&e.floor===3&&Math.hypot(e.pos[0]-d.x,e.pos[1]-d.z)<2.5);
+      const nearby=[...sim.employees,...sim.visitors].some(e=>e.visible&&e.floor===3&&Math.hypot(e.pos[0]-d.x,e.pos[1]-d.z)<2.5&&(!d.dining||e.path.some(([x,z])=>x===d.x&&z===d.z)));
       d.open=THREE.MathUtils.lerp(d.open,nearby?1:0,.18);
-      if(d.axis==='z')d.group.position.z=d.z+d.open*1.95;
-      else d.group.position.x=d.x+d.open*1.95;
+      const axis=d.axis??'x';
+      d.group.position[axis]=d[axis]+d.open*(d.travel??1.95);
     });
     kitchenOfficeDoors.forEach(d=>{
       const {x,z}=d;
       const nearby=sim.employees.some(e=>e.visible&&e.floor===3&&!e.elevatorRide&&Math.hypot(e.pos[0]-x,e.pos[1]-z)<2.5);
       d.open=THREE.MathUtils.lerp(d.open,nearby?1:0,.18);d.panel.position[d.axis]=(d.base??0)+d.open*d.travel;
     });
-    avatars.forEach((a,i)=>{const e=a.employee,waitingForElevator=e.path[0]?.length===3,moving=e.path.length>0&&!waitingForElevator&&!e.elevatorRide;const home=Math.hypot(e.pos[0]-e.home[0],e.pos[1]-e.home[1])<0.1;const seated=!e.cafe&&(!e.cafeteria||e.casualClothes||e.assignment==='staff-rest'||(e.role==='영양사'&&home))&&!moving&&!waitingForElevator&&!e.carrying&&(home||e.assignment==='staff-rest'||['커피 마시며 동료와 수다 중','커피 마시며 쉬는 중','식사 시작 대기','점심 식사 중','회의 중','회의 대기','면접 중','외부 미팅 중','외부 미팅 대기','라운지에서 대기 중','방문 목적 설명 중','영업 담당자 기다리는 중'].includes(e.state));
+    avatars.forEach((a,i)=>{const e=a.employee,waitingForElevator=e.path[0]?.length===3,moving=e.path.length>0&&!waitingForElevator&&!e.elevatorRide;const home=Math.hypot(e.pos[0]-e.home[0],e.pos[1]-e.home[1])<0.1;const seated=!e.cafe&&(!e.cafeteria||e.casualClothes||e.assignment==='cook-meal'||e.assignment==='staff-rest'||(e.role==='영양사'&&home))&&!moving&&!waitingForElevator&&!e.carrying&&(home||e.assignment==='staff-rest'||e.assignment==='cook-meal'||['커피 마시며 동료와 수다 중','커피 마시며 쉬는 중','식사 시작 대기','점심 식사 중','회의 중','회의 대기','면접 중','외부 미팅 중','외부 미팅 대기','라운지에서 대기 중','방문 목적 설명 중','영업 담당자 기다리는 중'].includes(e.state));
       const stockroomWorking=e.floor===STOCKROOM.floor&&e.pos[0]>=STOCKROOM.bounds.left&&e.pos[0]<=STOCKROOM.bounds.right&&e.pos[1]>=STOCKROOM.bounds.front&&e.pos[1]<=STOCKROOM.bounds.back&&(['picking','stocking'].includes(e.supplyTask?.phase)||sim.deliveries.some(delivery=>delivery.id===e.assignment&&delivery.stockStages?.[e.id]==='storing'));
       a.coffeeCup.visible=!!e.coffeeCup;
       a.uniformParts.forEach(o=>o.visible=!e.casualClothes);
-      if(e.cafeteria){const clothing=mat(e.casualClothes?'#8b9eb7':e.appearance.top);a.torso.material=clothing;a.arms.forEach(arm=>arm.children[0].material=clothing);}
-      Object.entries(a.kitchenTools).forEach(([kind,o])=>{o.visible=e.cafeteria&&e.kitchenTool===kind;o.rotation.z=!moving&&e.kitchenAction?Math.sin(time*5)*.12:0;});a.mealTray.visible=!!e.meal;a.mealFoods.forEach((o,i)=>o.visible=i<(e.meal?.foods??0));a.receipt.visible=e.carrying==='영수증';a.cargo.visible=!!e.carrying&&!a.receipt.visible;const count=typeof e.carrying==='number'?e.carrying:1;a.cargo.children.forEach((o,index)=>o.visible=Math.floor(index/2)<count);
+      if(e.cafeteria){const clothing=mat(e.casualClothes?'#8b9eb7':e.appearance.top);a.torso.material=clothing;a.arms.forEach(arm=>arm.children[0].material=clothing);const trousers=mat(e.casualClothes?'#46556a':e.appearance.trousers);a.legs.forEach(leg=>leg.children[0].material=trousers);}
+      // Three.js only hides an object when visible is exactly false; visitors have no cafeteria flag.
+      Object.entries(a.kitchenTools).forEach(([kind,o])=>{o.visible=!!(e.cafeteria||e.cafe)&&e.kitchenTool===kind&&(kind!=='wash'||(!moving&&!!e.kitchenAction));o.rotation.z=!moving&&e.kitchenAction?Math.sin(time*5)*.12:0;});a.mealTray.visible=!!e.meal;a.mealFoods.forEach((o,i)=>o.visible=i<(e.meal?.foods??0));a.receipt.visible=e.carrying==='영수증';a.cargo.visible=!!e.carrying&&!a.receipt.visible;const count=typeof e.carrying==='number'?e.carrying:1;a.cargo.children.forEach((o,index)=>o.visible=Math.floor(index/2)<count);
+      const collecting=e.carrying==='접은 박스 더미';
+      a.foldedCargo.visible=collecting||e.carrying==='접은 박스';
+      if(a.foldedCargo.visible){
+        a.cargo.visible=false;
+        a.foldedCargo.children.forEach((sheet,i)=>{sheet.visible=collecting||i===0;});
+      }
       a.cart.visible=e.role==='배송 기사';
       if(e.role==='배송 기사'){a.cargo.position.set(0,-.25,.87);a.cargo.scale.set(1.75,1.75,1.75);}else{a.cargo.scale.set(1.7,1.7,1.7);a.cargo.position.set(0,-.28,-.04);}
+      a.cargo.children.forEach((mesh,index)=>{
+        const parcel=Math.floor(index/2),stacked=e.freight&&typeof e.carrying==='number';
+        mesh.position.x=stacked?-.16:(parcel%2)*.32-.16;
+        mesh.position.y=.62+(stacked?parcel:Math.floor(parcel/2))*.22+(index%2)*.11;
+      });
+      if(e.freight||['kitchen-freight','cafe-freight','cardboard-recycling'].includes(e.assignment)){
+        a.cargo.scale.multiplyScalar(2);
+        a.cargo.position.set(.54,-1.16,-.85);
+        if(e.carrying==='접은 박스'||e.carrying==='접은 박스 더미'){
+          const stacked=e.carrying==='접은 박스 더미';
+          a.cargo.scale.y*=stacked?.75:.18;
+          a.cargo.position.y=stacked?-.55:.76;
+        }
+      }
       a.group.visible=e.visible&&!e.elevatorRide&&e.restroom?.phase!=='using'&&(overview||e.floor===sim.activeFloor);if(!a.group.visible)return;a.group.position.set(e.pos[0],(overview?floorY(e.floor):0)+(moving?Math.sin(time*10+i)*0.035:0),e.pos[1]);a.bubble.sprite.visible=!overview;
       if(moving){const p=e.path[0];a.body.rotation.y=Math.atan2(p[0]-e.pos[0],p[1]-e.pos[1]);}
       else if(waitingForElevator){
@@ -783,7 +1125,15 @@ export function createOffice(canvas,sim,onSelect){
       else if(e.cafe)a.body.rotation.y=e.barSlot===2?Math.PI/2:Math.PI;
       else if(e.coffeeVisit?.phase==='chat')a.body.rotation.y=e.coffeeVisit.seat%2===0?Math.PI/2:-Math.PI/2;
       else if(e.cafeteria&&e.kitchenAction)a.body.rotation.y=['serve','food'].includes(e.kitchenAction)?0:e.pos[1]>-8&&e.pos[0]<10?0:Math.PI;
-      else if(e.lunchStep==='seated'){const tables=[...CAFETERIA.tableZs.flatMap(z=>CAFETERIA.tableXs.map(x=>[x,z])),...CAFETERIA.extraTables];const row=tables.reduce((a,b)=>Math.hypot(b[0]-e.pos[0],b[1]-e.pos[1])<Math.hypot(a[0]-e.pos[0],a[1]-e.pos[1])?b:a)[1];a.body.rotation.y=e.pos[1]<row?0:Math.PI;}
+      else if(e.assignment==='staff-rest'&&seated){
+        const [x]=STAFF_ROOM.restCenter;
+        a.body.rotation.y=e.pos[0]<x?Math.PI/2:-Math.PI/2;
+      }
+      else if(e.lunchStep==='seated'||e.assignment==='cook-meal'){
+        const seat=e.assignment==='cook-meal'?CAFETERIA_STAFF_MEAL_SEATS[e.id-42]:e.lunchSeat;
+        const table=cafeteriaSeatTable(seat??-1);
+        if(table)a.body.rotation.y=Math.atan2(table[0]-e.pos[0],table[1]-e.pos[1]);
+      }
       else if(typeof e.lunchStep==='number')a.body.rotation.y=Math.PI;
       else if(home)a.body.rotation.y=e.facing;
       else if(e.floor===2&&e.meetingSeat!=null&&['회의 중','회의 대기'].includes(e.state))a.body.rotation.y=Math.atan2(BOARDROOM.table[0]-e.pos[0],BOARDROOM.table[1]-e.pos[1]);
@@ -792,7 +1142,13 @@ export function createOffice(canvas,sim,onSelect){
       else if(e.state==='손 씻는 중')a.body.rotation.y=Math.PI;
       else if(e.state==='커피 마시는 중')a.body.rotation.y=e.pos[1]<7?0:Math.PI;
       else if(['커피 마시며 동료와 수다 중','커피 마시며 쉬는 중','식사 시작 대기','점심 식사 중','회의 중','회의 대기','면접 중','외부 미팅 중','외부 미팅 대기','라운지에서 대기 중','방문 목적 설명 중','영업 담당자 기다리는 중'].includes(e.state)){const cx=ROOMS.find(r=>Math.abs(r.x-e.pos[0])<3.8)?.x??0;const seat=e.meetingSeat??e.seat;a.body.rotation.y=seat===5?0:seat===4?Math.PI:(e.pos[0]<cx?Math.PI/2:-Math.PI/2);}
-      a.body.position.y=seated?-0.12:0;a.legs.forEach((l,j)=>{l.rotation.x=seated?-1.35:moving?Math.sin(time*10+j*Math.PI)*0.5:0;});a.arms.forEach((arm,j)=>{arm.rotation.x=e.cafe&&!moving&&e.baristaAction?-1+Math.sin(time*5+j)*.18:e.coffeeCup&&j===1?-.8:e.cafeteria&&!moving&&e.kitchenAction?-1+Math.sin(time*(e.kitchenAction==='knife'?9:4)+j)*.22:e.meal?-1.05+(seated?Math.sin(time*4+j)*.12:0):(stockroomWorking||e.documentTask?.phase==='working'||['picking','stocking'].includes(e.supplyTask?.phase))?-1+Math.sin(time*5+j)*.15:moving?Math.sin(time*10+j*Math.PI+Math.PI)*0.4:e.state==='손 씻는 중'?-0.9+Math.sin(time*6+j)*0.1:seated?-0.65+Math.sin(time*5+j)*0.06:Math.sin(time*1.7+i)*0.04;});a.bubble.update();
+      const sittingOnMaru=seated&&e.assignment==='staff-rest';
+      a.body.position.y=sittingOnMaru?-.19:seated?-.12:0;
+      a.legs.forEach((leg,j)=>{
+        leg.rotation.x=sittingOnMaru?-1.48:seated?-1.35:moving?Math.sin(time*10+j*Math.PI)*.5:0;
+        leg.rotation.z=sittingOnMaru?(j===0?-.48:.48):0;
+      });
+      a.arms.forEach((arm,j)=>{arm.rotation.x=e.carrying&&(e.freight||['kitchen-freight','cardboard-recycling'].includes(e.assignment))?-1.2:!moving&&e.freightWorkUntil!=null?-1+Math.sin(time*7+j)*.24:e.cafe&&!moving&&e.baristaAction?-1+Math.sin(time*5+j)*.18:e.coffeeCup&&j===1?-.8:e.cafeteria&&!moving&&e.kitchenAction?-1+Math.sin(time*(e.kitchenAction==='knife'?9:4)+j)*.22:e.meal?-1.05+(seated?Math.sin(time*4+j)*.12:0):(stockroomWorking||e.documentTask?.phase==='working'||['picking','stocking'].includes(e.supplyTask?.phase))?-1+Math.sin(time*5+j)*.15:moving?Math.sin(time*10+j*Math.PI+Math.PI)*0.4:e.state==='손 씻는 중'?-0.9+Math.sin(time*6+j)*0.1:seated?-0.65+Math.sin(time*5+j)*0.06:Math.sin(time*1.7+i)*0.04;});a.bubble.update();
     });controls.update();renderer.render(scene,camera);
   },reset(){sim.followId=null;camera.position.set(...(sim.buildingOverview?[48,52,65]:initial));controls.target.set(6,sim.buildingOverview?11:0,0);},dispose(){observer.disconnect();canvas.removeEventListener('mousedown',preventMiddleScroll);canvas.removeEventListener('pointerdown',pointerDown);canvas.removeEventListener('pointerup',pointerUp);controls.dispose();const allMaterials=new Set();scene.traverse(o=>{o.geometry?.dispose();if(o.material)allMaterials.add(o.material);});allMaterials.forEach(m=>{m.map?.dispose();m.dispose();});renderer.dispose();}};
 }

@@ -1,7 +1,56 @@
-export const CAFETERIA={floor:3,kitchenDepth:26/3,kitchenBoundary:-13+26/3,tableXs:[-10.2,-1.8],tableZs:[.5,3.7,6.9,10.1],extraTables:[],staffSpots:[[-12,-8],[-6,-8],[0,-8],[6,-8],[13,-7]],pickup:[-16,-2.5],serving:[[-12,-2.5],[-6,-2.5],[0,-2.5],[6,-2.5]]};
-export const STAFF_ROOM={floor:3,bounds:{left:-17.8,right:-14,front:5.4,back:12.8},door:[-14,8.5],changing:[[-16.7,6.8],[-15.5,6.8],[-16.7,7.6],[-15.5,7.6]],rest:[[-16.8,10.7],[-15.6,10.7],[-16.8,11.7],[-15.6,11.7]]};
-export const CAFETERIA_SEATS=CAFETERIA.tableZs.flatMap(z=>CAFETERIA.tableXs.flatMap(x=>[-1,1].flatMap(side=>[-2.2,0,2.2].map(dx=>[x+dx,z+side])))).concat(CAFETERIA.extraTables.flatMap(([x,z])=>[-1,1].flatMap(side=>[-2.2,0,2.2].map(dx=>[x+dx,z+side]))));
-export const CAFE={floor:3,bounds:{left:18,right:30,front:5.4,back:12.8},entry:[23.3,4.6],sideEntry:[18,9.1],customerAisleZ:9.1,staffAisleZ:11.8,staffExitX:29.3,queueStart:[23.4,8.6],queueSpacing:.65,order:[24.2,9.8],pickup:[27.2,9.8],staff:[[24.2,11.8],[27.2,11.8],[29,11.8]],tables:[[19.7,6.3],[19.7,7.9],[19.7,10.7]],seats:[[18.85,6.3],[20.55,6.3],[18.85,7.9],[20.55,7.9],[18.85,10.7],[20.55,10.7]]};
+export const CAFETERIA={floor:3,kitchenDepth:26/3,kitchenBoundary:-13+26/3,tables:[[-12,2.55],[-5.8,2.55],[.3,2.55],[-9.7,8.95],[-3.25,8.95]],tableRadius:1.36,staffSpots:[[-12,-8],[-6,-8],[0,-8],[6,-8],[13,-7]],pickup:[-16,-2.5],serving:[[-12,-2.5],[-6,-2.5],[0,-2.5],[6,-2.5]]};
+export const LOADING_BAY={
+  floor:3,door:[30,2.8],width:2.6,truckRearX:32.4,
+  kitchenStock:CAFETERIA.staffSpots.slice(0,4),
+  kitchenDrop:[[11.35,-3.25],[12.65,-3.25],[16.15,-3.25],[17.45,-3.25]],
+  kitchenGroups:[[0,1,2],[3,4,5],[6,7],[8,9]],
+  cafeGroups:[[0,1],[2,3],[4,5],[6,7]],
+  cafeStock:[[20.1,4.45],[21.4,4.45],[25.2,4.45],[26.5,4.45]],
+  cafeStorage:[[27.35,11.43],[28.25,11.43],[29.15,11.43],[25.46,11.63]],
+  cafeStockLabels:['팬트리','냉장고','냉동고','상품 매대'],
+  cardboard:[12.65,-2.05],
+  cafeCardboard:[27.85,4.45],
+  recycling:[31.55,-1.35],
+};
+export const TRAY_RETURN=[[.8,11.85],[2.2,11.85],[3.6,11.85]];
+const atTrayReturn=([x,z])=>x>=.8&&x<=3.6&&z===11.85;
+export const CAFE_OPEN_AT=120;
+export const STAFF_ROOM={floor:3,bounds:{left:-17.8,right:-14,front:5.4,back:12.8},door:[-14,8.5],changing:[[-16.7,6.8],[-15.5,6.8],[-16.7,7.6],[-15.5,7.6]],restCenter:[-16,8.67],rest:[[-16.86,9.3],[-15.14,9.3],[-16.86,8.04],[-15.14,8.04]]};
+const cafeteriaSeatAngles=Array.from({length:8},(_,i)=>i*Math.PI/4);
+const aroundTable=([x,z],angle,radius)=>[x+Math.sin(angle)*radius,z-Math.cos(angle)*radius];
+export const CAFETERIA_SEATS=CAFETERIA.tables.flatMap(table=>cafeteriaSeatAngles.map(angle=>aroundTable(table,angle,1.74)));
+export const CAFETERIA_STAFF_MEAL_SEATS=[0,2,4,6,1];
+export function cafeteriaSeatTable(index){return CAFETERIA.tables[Math.floor(index/cafeteriaSeatAngles.length)];}
+export const CAFETERIA_CLEANING_SPOTS=CAFETERIA.tables.map(([x,z])=>[x,z-2.23]);
+const receiptTable=CAFETERIA.tables[2];
+export const KITCHEN_DELIVERY_RECEIPT={
+  table:aroundTable(receiptTable,Math.PI/8,1.08),
+  pickup:aroundTable(receiptTable,Math.PI/8,2.23),
+  officeDrop:[13,-9.63],desk:[13.42,-10.52],
+};
+
+function cafeteriaSeatExit([x,z]){
+  const matches=([sx,sz])=>Math.hypot(sx-x,sz-z)<.05;
+  const index=CAFETERIA_SEATS.findIndex(matches);
+  const cleaningIndex=CAFETERIA_CLEANING_SPOTS.findIndex(matches);
+  if(index<0&&cleaningIndex<0)return null;
+  const table=index<0?CAFETERIA.tables[cleaningIndex]:cafeteriaSeatTable(index);
+  let seat=index<0?0:index%cafeteriaSeatAngles.length;
+  if(seat>4)seat-=8;
+  const path=[aroundTable(table,seat*Math.PI/4,2.23)];
+  while(seat!==0){
+    seat-=Math.sign(seat);
+    path.push(aroundTable(table,seat*Math.PI/4,2.23));
+  }
+  const [tx,tz]=table;
+  if(tz<5)return [...path,[tx,-1]];
+  const lane=tx<-6?-8.9:-2.75;
+  return [...path,[tx,5.7],[lane,5.7],[lane,-1]];
+}
+const cafeTables=[[13.45,5.8],[16.25,5.8],[16.25,7.65]];
+export const CAFE={floor:3,bounds:{left:18,right:30,front:5.4,back:12.8},entry:[23.3,4.6],customerAisleZ:9.1,staffAisleZ:11.63,staffExitX:18.65,queueStart:[24.75,8.6],queueSpacing:-.65,order:[22.7,9.25],pickup:[24.65,9.25],staff:[[22.55,11.63],[24,11.63],[25.5,11.63]],tables:cafeTables,seats:cafeTables.flatMap(([x,z])=>[[x-.85,z],[x+.85,z]])};
+export const CAFE_STOCKROOM={left:26.72,right:29.94,front:9.58,back:12.8,doorZ:CAFE.staffAisleZ,doorWidth:1.35};
+export const CAFE_BAR={left:19.35,right:26.6,front:9.58,back:10.82,returnFront:8.23};
 export const DIETITIAN_OFFICE={floor:3,bounds:{left:10.5,right:17.8,back:-12.8,front:CAFETERIA.kitchenBoundary},desk:[13,-10.7],seat:[13,-11.95],door:[14.5,CAFETERIA.kitchenBoundary],kitchenDoor:[10.5,-8.55],kitchenDoorWidth:2,staffPassage:{left:7.55,right:10.5,center:9.025},changing:[16.5,-11]};
 export const KITCHEN_WORKFLOWS=[
   [{spot:[-16,-9.7],task:'냉장고에서 식재료 꺼내는 중',tool:'ingredients'}, {spot:[-12,-7.1],task:'식재료 세척·손질 중',tool:'knife'}, {spot:[-12,-9.5],task:'솥에 재료 넣고 볶는 중',tool:'ladle'}, {spot:[-12,-5.15],task:'완성 음식 배식통에 담는 중',tool:'food'}],
@@ -34,6 +83,8 @@ export const ROOMS = [{x:-12,name:'회의실 A'},{x:-4,name:'회의실 B'},{x:4,
 export const ENTRANCE_HALL={bounds:{left:18,right:30,front:-6,back:12.8},companyDoor:[18,.2],streetDoor:[30,7],liftX:23.3,liftXs:[21.3,25.3],accessX:28.3};
 // The pantry partition begins at the outside edge of the main entrance jamb.
 const pantryFront=ENTRANCE_HALL.companyDoor[1]+4.8/2+.14;
+export const DINING_LOUNGE={left:5.65,right:CAFE.bounds.left,front:pantryFront,back:CAFE.bounds.back};
+export const CAFE_DINING_DOOR={x:DINING_LOUNGE.left,z:CAFE.customerAisleZ,width:1.65,approachX:DINING_LOUNGE.left-.8,entry:[CAFE.bounds.left+.65,CAFE.customerAisleZ]};
 export const PANTRY_ROOM={left:18,right:30,front:pantryFront,back:ENTRANCE_HALL.bounds.back,depth:7,floorWidth:8,centerX:23,furnitureCenterZ:8.8,scale:1,doorX:ENTRANCE_HALL.accessX,doorWidth:2.8};
 export const ENTRY = [...ENTRANCE_HALL.streetDoor];
 export function elevatorDoor(index=0){return [ENTRANCE_HALL.liftXs[index],ENTRANCE_HALL.bounds.front];}
@@ -77,10 +128,29 @@ export function pantryPositionForFloor([x,z],floor){
 }
 export function pantrySpotsForFloor(floor){return PANTRY_SPOTS.map(point=>pantryPositionForFloor(point,floor));}
 function restroomAt([x,z]){return RESTROOMS.find(room=>x>=room.x-1.8&&x<=room.x+1.85&&Math.abs(z-room.z)<1.94);}
-function inCafe([x,z]){return x>=CAFE.bounds.left&&x<=CAFE.bounds.right&&z>=CAFE.bounds.front&&z<=CAFE.bounds.back;}
+function inCafe([x,z]){
+  const front=x<CAFE.bounds.left?DINING_LOUNGE.front:CAFE.bounds.front;
+  return x>=DINING_LOUNGE.left&&x<=CAFE.bounds.right&&z>=front&&z<=CAFE.bounds.back;
+}
+function inCafeStockroom([x,z]){const {left,right,front,back}=CAFE_STOCKROOM;return x>left&&x<right&&z>=front&&z<=back;}
+function behindCafeBar([x,z]){return x>=CAFE_BAR.left&&x<=CAFE_STOCKROOM.left&&z>=CAFE_BAR.back;}
 function cafeAislePath([x,z]){
-  if(x<CAFE.bounds.left+4.4){const side=x<CAFE.tables[0][0]?CAFE.bounds.left+.4:CAFE.bounds.left+3.4;return [[side,z],[side,CAFE.customerAisleZ]];}
-  if(z>11.3)return [[x,CAFE.staffAisleZ],[CAFE.staffExitX,CAFE.staffAisleZ],[CAFE.staffExitX,CAFE.customerAisleZ]];
+  if(x<CAFE.bounds.left){
+    const seat=CAFE.seats.findIndex(([seatX,seatZ])=>x===seatX&&z===seatZ);
+    if(seat<0)return [[x,CAFE.customerAisleZ]];
+    const sideX=x+(seat%2===0?-.38:.38);
+    return [[sideX,z],[sideX,CAFE.customerAisleZ]];
+  }
+  if(inCafeStockroom([x,z])){
+    const {left,doorZ}=CAFE_STOCKROOM;
+    return [[x,doorZ],[left,doorZ],[CAFE.staffExitX,doorZ],[CAFE.staffExitX,CAFE.customerAisleZ]];
+  }
+  if(behindCafeBar([x,z]))return [[x,CAFE.staffAisleZ],[CAFE.staffExitX,CAFE.staffAisleZ],[CAFE.staffExitX,CAFE.customerAisleZ]];
+  if(x>CAFE_BAR.right){
+    return [[27.05,z],[27.05,7.5],[24.8,7.5],[24.8,CAFE.customerAisleZ]];
+  }
+  if(z===CAFE.customerAisleZ)return [[x,z]];
+  if(x<CAFE_BAR.left)return [[CAFE.staffExitX,z],[CAFE.staffExitX,CAFE.customerAisleZ]];
   return [[x,CAFE.customerAisleZ]];
 }
 function cafeExitPath(point){return [...cafeAislePath(point),[CAFE.entry[0],CAFE.customerAisleZ],[CAFE.entry[0],CAFE.bounds.front],[...CAFE.entry]];}
@@ -102,21 +172,23 @@ function accessPath([x,z],floor) {
   if(floor===CAFE.floor&&inCafe([x,z]))return [...cafeExitPath([x,z]),[CAFE.entry[0],.2],[18,.2],[16.6,.2],[16.6,-1]];
   if(x>=ENTRANCE_HALL.bounds.left)return [...(floor!==0&&floor!==3&&z>1.5?[[x<23.5?20:27,z],[x<23.5?20:27,2.2],[ENTRANCE_HALL.accessX,2.2],[ENTRANCE_HALL.accessX,.2]]:hallAccessPath([x,z])),[18,.2],[16.6,.2],[16.6,floor===3?-1:0]];
   if(floor===3){
-    if(x>=STAFF_ROOM.bounds.left&&x<=STAFF_ROOM.bounds.right&&z>=STAFF_ROOM.bounds.front&&z<=STAFF_ROOM.bounds.back)return [[-15,z],[-15,STAFF_ROOM.door[1]],[...STAFF_ROOM.door],[-6,STAFF_ROOM.door[1]],[-6,-1]];
+    if(atTrayReturn([x,z]))return [[3,z],[3,-1]];
+    if(x>=STAFF_ROOM.bounds.left&&x<=STAFF_ROOM.bounds.right&&z>=STAFF_ROOM.bounds.front&&z<=STAFF_ROOM.bounds.back){
+      const aisleX=z>=7.9?STAFF_ROOM.restCenter[0]:-15;
+      return [[aisleX,z],[aisleX,STAFF_ROOM.door[1]],[...STAFF_ROOM.door],[-13.4,STAFF_ROOM.door[1]],[-13.4,5.15],[-8.9,5.15],[-8.9,-1]];
+    }
     if(x>DIETITIAN_OFFICE.bounds.left&&z<CAFETERIA.kitchenBoundary)return [[14.5,z],[14.5,-5.2],[14.5,-1]];
     if(z<CAFETERIA.kitchenBoundary){
       const side=z>-7.5&&x<DIETITIAN_OFFICE.staffPassage.left?x+2.35:x;
       const aisle=DIETITIAN_OFFICE.staffPassage.center;
       return [[side,z],[side,-8.55],[aisle,-8.55],[aisle,-1]];
     }
-    const extra=CAFETERIA.extraTables.find(([tx,tz])=>Math.abs(x-tx)<3.6&&Math.abs(z-tz)<=1.2);
-    if(extra){const [tx,tz]=extra,aisle=tz+(z<tz?-1.65:1.65);return [[x,aisle],[tx+4.25,aisle],[tx+4.25,-1]];}
+    const seatExit=cafeteriaSeatExit([x,z]);
+    if(seatExit)return seatExit;
     if(z<0)return [[x,-1]];
     if(x>14)return [[15.5,z],[15.5,-1]];
-    const cx=CAFETERIA.tableXs.reduce((a,b)=>Math.abs(b-x)<Math.abs(a-x)?b:a);
-    const cz=CAFETERIA.tableZs.reduce((a,b)=>Math.abs(b-z)<Math.abs(a-z)?b:a);
-    const aisleZ=cz+(z<cz?-1.65:1.65);
-    return [[x,aisleZ],[cx+4.25,aisleZ],[cx+4.25,-1]];
+    const lane=[-14.45,-8.9,-2.75,3].reduce((a,b)=>Math.abs(b-x)<Math.abs(a-x)?b:a);
+    return z<5.7?[[lane,z],[lane,-1]]:[[x,5.7],[lane,5.7],[lane,-1]];
   }
   if(floor===STOCKROOM.floor&&x>=STOCKROOM.bounds.left&&x<=STOCKROOM.bounds.right&&z>=STOCKROOM.bounds.front&&z<=STOCKROOM.bounds.back)return [[x,9.5],[STOCKROOM.door[0],9.5],[...STOCKROOM.door],[STOCKROOM.door[0],1.5],[STOCKROOM.door[0],0]];
   if(x<-14&&z>-4.05&&z<1.6)return [[-15.05,z],[-15.05,1.5],[-11.8,1.5],[-11.8,0]];
@@ -135,16 +207,37 @@ function accessPath([x,z],floor) {
   if(z > 3){const r=ROOMS.reduce((a,b)=>Math.abs(b.x-x)<Math.abs(a.x-x)?b:a);const side=r.x+(x<r.x?-2.8:2.8);return [[side,z],[side,4.5],[r.x+2.6,4.5],[r.x+2.6,0]];}
   return [[x,0]];
 }
-export function planRoute(from,to,floor){
+export function planRoute(from,to,floor,useCafeDiningDoor=false){
+  if(floor===LOADING_BAY.floor){
+    const [x,z]=LOADING_BAY.door;
+    const fromOutside=from[0]>x,toOutside=to[0]>x;
+    if(fromOutside&&toOutside)return [[...to]];
+    if(fromOutside!==toOutside){
+      const sill=[x,z],inside=[x-1,z],outside=[x+.85,z];
+      return fromOutside
+        ? [outside,sill,inside,...planRoute(inside,to,floor)]
+        : [...planRoute(from,inside,floor),sill,outside,[...to]];
+    }
+  }
+  if(floor===CAFETERIA.floor&&atTrayReturn(from)&&atTrayReturn(to))return [[...to]];
   if(floor===CAFE.floor){
     const fromInside=inCafe(from),toInside=inCafe(to);
     const onApron=p=>p[0]>=CAFE.bounds.left&&p[0]<=CAFE.bounds.right&&p[1]>=ENTRANCE_HALL.bounds.front&&p[1]<CAFE.bounds.front;
     if(fromInside&&toInside){
-      if(from[0]>=22.4&&to[0]>=22.4&&from[1]>11.3&&to[1]>11.3)return [[from[0],CAFE.staffAisleZ],[to[0],CAFE.staffAisleZ],[...to]];
+      const staffArea=p=>behindCafeBar(p)||inCafeStockroom(p);
+      if(staffArea(from)&&staffArea(to))return [[from[0],CAFE.staffAisleZ],[to[0],CAFE.staffAisleZ],[...to]];
       return [...cafeAislePath(from),...cafeAislePath(to).reverse(),[...to]];
     }
     if(fromInside||toInside){
       const outside=fromInside?to:from,inside=fromInside?from:to;
+      if(useCafeDiningDoor&&outside[0]<CAFE.bounds.left){
+        const {x,z,approachX}=CAFE_DINING_DOOR;
+        const dining=[approachX,z],lounge=CAFE_DINING_DOOR.entry,door=[x,z];
+        const insidePath=cafeAislePath(inside);
+        return fromInside
+          ? [...insidePath,lounge,door,dining,...planRoute(dining,outside,floor)]
+          : [...planRoute(outside,dining,floor),door,lounge,...insidePath.reverse(),[...inside]];
+      }
       const approach=onApron(outside)?[[...CAFE.entry]]:planRoute(outside,CAFE.entry,floor);
       const points=[...approach,...cafeExitPath(inside).reverse(),[...inside]];
       return fromInside?[...points.reverse(),[...outside]]:points;
