@@ -1,10 +1,11 @@
 ﻿import React,{useLayoutEffect,useRef,useState} from 'react';
 
 // Let the browser lay out whole records into page-sized columns.
-export default function DeskPages({children}){
+export default function DeskPages({children,wide}){
  const ref=useRef(null);
  const [page,setPage]=useState(0),[count,setCount]=useState(1);
  useLayoutEffect(()=>{
+  if(wide)return;
   const el=ref.current;
   function measure(){
    if(!el.clientWidth)return;
@@ -26,13 +27,14 @@ export default function DeskPages({children}){
   content.observe(el,{subtree:true,characterData:true,childList:true,attributes:true,attributeFilter:['open','class']});
   measure();
   return ()=>{size.disconnect();content.disconnect()};
- },[]);
+ },[wide]);
  function move(delta){setPage(p=>Math.max(0,Math.min(count-1,p+delta)))}
  function reveal(e){
   const frame=ref.current.getBoundingClientRect();
   const dx=e.target.getBoundingClientRect().left-frame.left;
   setPage(Math.max(0,Math.min(count-1,Math.floor(dx/(frame.width+24)))));
  }
+ if(wide)return <div className="pc-content desktop-scroll"><div className="page-flow">{children}</div></div>;
  return <div className="pc-content" onKeyDown={e=>{
   if(e.key==='PageDown'||e.key==='PageUp'){e.preventDefault();move(e.key==='PageDown'?1:-1)}
  }}>

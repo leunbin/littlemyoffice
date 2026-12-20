@@ -1,0 +1,18 @@
+﻿:root{--ink:#33294f;--muted:#675d80;--action:#7252b4;--line:#e3def5;--wash:#f2edff}
+.app{background:linear-gradient(125deg,#e7e4ff,#faf6ff 56%,#ffe6f1);color:var(--ink)}
+.app .page-heading{background:linear-gradient(112deg,#302749,#554273 72%,#784f74);color:white;border:0;box-shadow:0 3px 18px #45257121}
+.page-heading :is(.status,.status.live,.command-strip button){color:white}
+.app .page-heading :is(.primary,.pc-launch){background:#e0cbff;color:#39225c;border-radius:10px}
+.app .page-heading .primary{background:#ffcde7}
+.page-heading h1 i{background:#c9adff;box-shadow:9px 0 #ffbadd}
+.command-strip b{color:#ffcee5}
+.app :is(.office-card,.side-panel){border:1px solid #fff;background:#ffffffeb;box-shadow:0 6px 24px #57417213}
+.app .floor-bar,.app .card-top,.app .scene-footer{background:#faf9ff;border-color:var(--line)}
+.app .floor-bar button[aria-pressed=true],.app .business-pc button.primary,.app .menu-library button[aria-pressed=true]{background:#6c53a9;color:white}
+.telemetry{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:8px 12px;background:#f4f1ff}
+.telemetry button{background:white;border:1px solid #e7e1f6;border-radius:10px;text-align:left;padding:10px;color:#605479;font-size:12px}
+.telemetry b{float:right;color:#43305d;font:600 13px Consolas,monospace}
+.telemetry progress{display:block;width:100%;height:4px;margin-top:8px;accent-color:#9072df}
+.telemetry button:nth-child(even) progress{accent-color:#dd79ac}
+.app button:focus-visible,.telemetry button:hover{outline:2px solid #a883ed}
+.app .danger button{background:#ffe1ea;color:#a82650}

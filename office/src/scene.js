@@ -1,15 +1,16 @@
+import {campus} from './campus.js';
 import * as THREE from 'three';
 import {remodelOffice} from './interiors.js';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {DEPTS,DEPARTMENT_LAYOUT,DEPT_FLOORS,FLOOR_NAMES} from './simulation.js';
 import {LOADING_BAY,LOBBY_DELIVERY,TRAY_RETURN,DINING_LOUNGE,CAFE_BAR,CAFE_STOCKROOM,CAFE_DINING_DOOR,cafeteriaSeatTable,CAFETERIA_STAFF_MEAL_SEATS,KITCHEN_DELIVERY_RECEIPT} from './layout.js';
-import {BOARDROOM,BOARDROOM_SEATS,CHAIRMAN_OFFICE,CEO_HOME,PANTRY_ROOM,pantryPositionForFloor,floorLevel,elevatorDoor,elevatorQueuePoint,ENTRANCE_HALL,STOCKROOM,STAFF_ROOM,CAFE,DIETITIAN_OFFICE,CAFETERIA,CAFETERIA_SEATS,TEAM_CENTERS,TEAM_SEATS,ROOM_SEATS,ROOMS,LOBBY,RESTROOMS,ENTRY} from './layout.js';
+import {meetingRoomForFloor,meetingSeatsForFloor,BOARDROOM,BOARDROOM_SEATS,CHAIRMAN_OFFICE,CEO_HOME,PANTRY_ROOM,pantryPositionForFloor,floorLevel,elevatorDoor,elevatorQueuePoint,ENTRANCE_HALL,STOCKROOM,STAFF_ROOM,CAFE,DIETITIAN_OFFICE,CAFETERIA,CAFETERIA_SEATS,TEAM_CENTERS,TEAM_SEATS,ROOM_SEATS,ROOMS,LOBBY,RESTROOMS,ENTRY} from './layout.js';
 
 export function createOffice(canvas,sim,onSelect){
   const renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:true});
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio,2));renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.05;renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.setClearColor('#e9ece7');renderer.outputColorSpace=THREE.SRGBColorSpace;
-  const scene=new THREE.Scene();scene.fog=new THREE.Fog('#e9ece7',80,130);
-  const camera=new THREE.PerspectiveCamera(36,1,0.1,180);const initial=[45,43,49];camera.position.set(...initial);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio,2));renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.05;renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.setClearColor('#edeaf4');renderer.outputColorSpace=THREE.SRGBColorSpace;
+  const scene=new THREE.Scene();scene.fog=new THREE.Fog('#edeaf4',80,130);
+  const camera=new THREE.PerspectiveCamera(36,1,0.1,180);const initial=[33,40,43];camera.position.set(...initial);
   const controls=new OrbitControls(camera,canvas);controls.target.set(6,0,0);controls.enableDamping=true;controls.maxPolarAngle=Math.PI/2.35;controls.minDistance=20;controls.maxDistance=85;controls.maxAzimuthAngle=Math.PI/2;controls.minAzimuthAngle=-Math.PI/2;
   controls.mouseButtons={LEFT:THREE.MOUSE.ROTATE,MIDDLE:THREE.MOUSE.PAN,RIGHT:THREE.MOUSE.PAN};
   controls.screenSpacePanning=false;controls.minAzimuthAngle=-Infinity;controls.maxAzimuthAngle=Infinity;
@@ -103,13 +104,13 @@ export function createOffice(canvas,sim,onSelect){
     if(floor===0&&!TEAM_CENTERS.includes(x)){
       box(x,1.75,-12.85,4.5,1.7,0.07,'#d4cbdc');box(x,1.75,-12.78,0.05,1.7,0.04,'#f9f4f2');
     }
-    box(x,.23,-7.5+offset,5.6,.04,10,'#d7dbd0');
+    box(x,.23,-7.5+offset,5.6,.04,10,floor===4?'#bbcecf':floor===1?'#e2cddc':'#d7dbd0');
     // A ceiling-hung department sign above the entrance.
     [-1,1].forEach(side=>box(x+side*1.05,3.65,-2.3+offset,.035,1.1,.035,'#707974'));
     box(x,3.08,-2.3+offset,3.4,.64,.14,'#faf8f1');
     label(dept.name,x,3.09,-2.2+offset,dept.color,.54);
     // Four staff share a face-to-face island; the team lead sits at a separate desk.
-    sim.employees.filter(e=>e.dept===i).forEach(e=>desk(...e.home,dept.color,e.facing,e.role==='팀장'));
+    TEAM_SEATS.forEach(({offset:[dx,z],facing},seat)=>desk(x+dx,z+offset,dept.color,facing,seat===4));
     label('TEAM LEAD',x,0.29,-8.95+offset,'#a37a8c',0.29);
     sim.employees.filter(e=>e.dept===i).forEach(e=>{box(e.home[0]+0.45,1.08,e.home[1]+Math.cos(e.facing)*0.75,0.16,0.2,0.16,e.id%2?'#b7c6a3':'#d8b8ca');});
 
@@ -123,14 +124,15 @@ export function createOffice(canvas,sim,onSelect){
   function roomShell(r,index,floor){const x=r.x;box(x,0.12,7.4,7.6,0.1,7.8,index===3?'#ead8cf':'#e6dbe3');box(x,0.18,7.4,7.3,0.03,7.5,index===3?'#f1e5dd':'#f1e8ed');glassWall(x-3.8,7.4,0.055,7.8);glassWall(x+3.8,7.4,0.055,7.8);glassWall(x,11.3,7.6,0.055);
     glassWall(x-0.95,3.5,5.7,0.055);glassWall(x+3.55,3.5,0.5,0.055);
     const door=new THREE.Group();door.position.set(x+2.6,0,3.5);scene.add(door);box(0,1.45,0,1.35,2.9,0.07,glass,door).castShadow=false;[-0.67,0.67].forEach(dx=>box(dx,1.45,0,0.06,2.9,0.08,'#a28d9e',door));box(0,2.9,0,1.4,0.07,0.1,'#a28d9e',door);box(-0.43,1.2,-0.09,0.05,0.36,0.07,'#8d7084',door);doors.push({group:door,x:x+2.6,open:0});
-    label(index===2?(floor===0?'탕비실':'프로젝트룸'):r.name,x-0.5,2.32,3.4,'#96788b',0.63);label(index<2?'MEETING ROOM':index===2?'SHARED SPACE':'PANTRY & LOUNGE',x,0.48,11.7,'#b398a8',0.35);
+    label(index===2?(floor===0?'탕비실':floor===4?'개발 상황실':'프로젝트룸'):r.name,x-0.5,2.32,3.4,'#96788b',0.63);label(index<2?'MEETING ROOM':index===2?'SHARED SPACE':'PANTRY & LOUNGE',x,0.48,11.7,'#b398a8',0.35);
   }
-  for(const floor of [0,1]){
+  for(const floor of [0,1,4]){
     const before=new Set(scene.children);
-    ROOMS.forEach((room,index)=>{if(index!==3){roomShell(room,index,floor);doors.at(-1).floor=floor;}});
-    ROOMS.slice(0,2).forEach((r,i)=>{
+    const meetingRooms=[0,1].map(i=>meetingRoomForFloor(floor,i));
+    [...meetingRooms,ROOMS[2]].forEach((room,index)=>{roomShell(room,index,floor);doors.at(-1).floor=floor;});
+    meetingRooms.forEach((r,i)=>{
       box(r.x,.94,7.2,2.25,.15,3.7,'#b49a78');box(r.x,.47,7.2,.6,.88,2.6,'#78857d');
-      ROOM_SEATS[i].forEach(([x,z],n)=>chair(x,z,'#727e76',n===5?0:n===4?Math.PI:x<r.x?Math.PI/2:-Math.PI/2));
+      meetingSeatsForFloor(floor,i).forEach(([x,z],n)=>chair(x,z,'#727e76',n===5?0:n===4?Math.PI:x<r.x?Math.PI/2:-Math.PI/2));
       box(r.x,1.7,11.18,2.8,1.4,.08,'#fdf7fa');plant(r.x-2.8,10.25,.7);
     });
     departmentObjects.push({floor,objects:scene.children.filter(o=>!before.has(o))});
@@ -147,11 +149,11 @@ export function createOffice(canvas,sim,onSelect){
 
   const pantryObjects=scene.children.filter(o=>!beforePantry.has(o));
   pantryObjects.forEach(o=>scene.remove(o));
-  for(let floor=0;floor<3;floor++){const objects=pantryObjects.map(o=>{const copy=o.clone(true);const [x,z]=pantryPositionForFloor([copy.position.x,copy.position.z],floor);copy.position.x=x;copy.position.z=z;if(floor!==0){copy.scale.x*=PANTRY_ROOM.scale;copy.scale.z*=PANTRY_ROOM.scale;}scene.add(copy);return copy;});departmentObjects.push({floor,objects});}
+  for(const floor of [0,1,4,2]){const objects=pantryObjects.map(o=>{const copy=o.clone(true);const [x,z]=pantryPositionForFloor([copy.position.x,copy.position.z],floor);copy.position.x=x;copy.position.z=z;if(floor!==0){copy.scale.x*=PANTRY_ROOM.scale;copy.scale.z*=PANTRY_ROOM.scale;}scene.add(copy);return copy;});departmentObjects.push({floor,objects});}
 
-  const floorY=floor=>(floor===3?-1:floor)*11;
+  const floorY=floor=>floorLevel(floor)*11;
   const elevatorPortals=[];
-  for(let floor=0;floor<4;floor++)for(let index=0;index<2;index++){
+  for(let floor=0;floor<5;floor++)for(let index=0;index<2;index++){
     const before=new Set(scene.children);
     const [portalX,portalZ]=elevatorDoor(index);
     const rotation=0;
@@ -193,7 +195,7 @@ export function createOffice(canvas,sim,onSelect){
     }
     box(0,gateHeight+.08,0,.24,.16,gateWidth+.28,'#627f6b',gate);
   }
-  for(let floor=0;floor<4;floor++){
+  for(let floor=0;floor<5;floor++){
     const before=new Set(scene.children),hall=ENTRANCE_HALL.bounds,hallX=(hall.left+hall.right)/2,hallZ=(hall.front+hall.back)/2;
     box(hallX,-.34,hallZ,12,.68,hall.back-hall.front,'#ceb9b3');
     box(hallX,.13,hallZ,12,.1,hall.back-hall.front,floor===0?'#e7e2d8':'#dedfd4');
@@ -213,7 +215,7 @@ export function createOffice(canvas,sim,onSelect){
     }
     if(floor===0)box(hallX,1.7,hall.back,12,3.4,.3,concrete);
     else if(floor!==3)glassWall(hallX,PANTRY_ROOM.back,12,.08);
-    label(`${floor===3?'B1':floor+1+'F'} / ELEVATORS`,23.3,3.6,hall.front+.3,'#547660',.58);
+    label(`${floor===3?'B1':floorLevel(floor)+1+'F'} / ELEVATORS`,23.3,3.6,hall.front+.3,'#547660',.58);
     // Every floor shares the same entrance between the main workspace and lift hall.
     const [officeDoorX,officeDoorZ]=ENTRANCE_HALL.companyDoor;
     const jambOutside=4.8/2+.14;
@@ -255,7 +257,7 @@ export function createOffice(canvas,sim,onSelect){
         box((left+leftEnd)/2,1.45,front,leftEnd-left,2.9,.24,concrete);
         box((rightStart+right)/2,1.45,front,right-rightStart,2.9,.24,concrete);
         hallDoor(doorX,front,floor,Math.PI/2,doorWidth,2.9);
-        label('PANTRY / LOUNGE',PANTRY_ROOM.centerX,3,front+.65,'#547660',.5);
+        label('COFFEE BAR',PANTRY_ROOM.doorX,3,front+.65,'#547660',.5);
       } // The partition meets the main door jamb; no wall crosses its clear opening.
       if(floor===3){
         for(const [i,[x]] of TRAY_RETURN.entries()){
@@ -310,7 +312,7 @@ export function createOffice(canvas,sim,onSelect){
     }
     departmentObjects.push({floor,objects:scene.children.filter(o=>!before.has(o))});
   }
-  for(let floor=0;floor<3;floor++){const before=new Set(scene.children);
+  for(const floor of [0,1,4,2]){const before=new Set(scene.children);
     if(floor===0){
       box(9,.72,-7.65,.1,1.44,9.65,'#879991');
       box(9,1.47,-7.65,.14,.07,9.73,'#c0cbc0');
@@ -352,8 +354,42 @@ export function createOffice(canvas,sim,onSelect){
       }
 
     }
-    if(floor===1){box(4,1.4,10.8,4,1.8,0.1,'#fbf5f8');label('PROJECT BOARD',4,1.5,10.65,'#aa8b9e',0.45);}
-    if(floor===2){box(12.5,0.1,-7,4.6,0.1,7,'#a8b99a');[11.3,14].forEach(x=>[-9,-6,-4].forEach(z=>plant(x,z,1.1)));box(12.5,0.45,-7,2,0.6,0.7,'#cdb6a5');label('SKY GARDEN',12.5,2,-10,'#84997a',0.5);}
+    if(floor===1){
+      box(0,.25,-7.5,5.65,.06,9.8,'#e1d6ed');
+      label('UX 스튜디오',0,3.09,-2.2,'#866299',.55);
+      box(0,1.9,-10.9,4.8,2.4,.16,'#625671');
+      label('USER JOURNEY',0,2.73,-10.76,'#fffaff',.34);
+      for(let i=0;i<5;i++){
+        const x=(i-2)*.88;
+        box(x,1.8,-10.78,.69,1.14,.06,'#fffbfb');
+        box(x,2.08,-10.74,.54,.32,.04,['#baaff2','#f4b8cc','#a5cfdb','#fac499','#c5dfcb'][i]);
+        for(let j=0;j<3;j++)box(x,1.78-j*.16,-10.74,.49,.055,.04,'#9d94ad');
+      }
+      box(0,.94,-6.8,3.8,.18,1.6,'#ddc1a8');
+      for(const x of [-1.3,0,1.3]){
+        for(const side of [-1,1]){
+          chair(x,-6.8+side*1.42,'#bba2d1',side>0?Math.PI:0);
+          box(x,1.055,-6.8+side*.35,.76,.025,.5,side>0?'#e5e3ff':'#fff2f6');
+        }
+        box(x,.6,-6.8,.16,.7,.9,'#83707e');
+      }
+      plant(-2,-10,.9);plant(2,-10,.9);
+    }
+    if(floor===4){
+      box(4,1.95,10.85,6,2.75,.18,'#252b42');
+      label('BUILD   /   TEST   /   DEPLOY',4,2.91,10.7,'#d5e9ff',.39);
+      for(let i=0;i<24;i++){
+        const h=.25+Math.abs(Math.sin(i*.85))*1.28;
+        box(1.45+i*.22,1+h/2,10.72,.13,h,.06,i<8?'#b39efa':i<16?'#78dacf':'#efa1c6');
+      }
+      box(4,.92,7,4.5,.16,1.4,'#adb2ca');
+      for(const x of [2.5,4,5.5]){
+        chair(x,5.7,'#767ca4',0);
+        box(x,.56,7,.16,.74,1,'#4d546b');
+      }
+    }
+
+    if(floor!==0)campus({floor,box,cylinder,chair,plant,label,pendant,glass});
     if(floor===1){box(4,0.5,8,3,0.8,1,'#c9b2c5');box(4,0.9,8.5,3,0.6,0.2,'#c9b2c5');}
     departmentObjects.push({floor,objects:scene.children.filter(o=>!before.has(o))});
   }
@@ -853,7 +889,7 @@ export function createOffice(canvas,sim,onSelect){
     label(room.sign,x+1.8,2.8,z,color,0.28);
   });
   const frostedPrivacy=new THREE.MeshPhysicalMaterial({color:'#d8e4df',transparent:true,opacity:.58,roughness:.95,metalness:0,depthWrite:false,side:THREE.DoubleSide});
-  for(const floor of [0,1,2]){
+  for(const floor of [0,1,4,2]){
     const before=new Set(scene.children);
     // Empty vestibule: a continuous frosted screen with entry from the south end.
     box(-12.3,1.4,-7.8,.07,2.8,9.3,frostedPrivacy).castShadow=false;
@@ -878,7 +914,7 @@ export function createOffice(canvas,sim,onSelect){
   // Common shell and furniture are shared by each floor in the exploded building view.
   const floorSpecific=new Set([...departmentObjects.flatMap(d=>d.objects),...floorLabels.map(d=>d.sprite)]);
   const sharedObjects=scene.children.filter(o=>!o.isLight&&!floorSpecific.has(o));
-  const overviewFloors=[0,1,2,3].map(floor=>{const group=new THREE.Group();group.position.y=floorY(floor);group.visible=false;if(floor!==3)sharedObjects.forEach(o=>group.add(o.clone(true)));else box(0,-.4,0,36,.2,26,'#b9b7a8',group);group.traverse(o=>o.userData.overviewFloor=floor);scene.add(group);return group;});
+  const overviewFloors=[0,1,2,3,4].map(floor=>{const group=new THREE.Group();group.position.y=floorY(floor);group.visible=false;if(floor!==3)sharedObjects.forEach(o=>group.add(o.clone(true)));else box(0,-.4,0,36,.2,26,'#b9b7a8',group);group.traverse(o=>o.userData.overviewFloor=floor);scene.add(group);return group;});
   departmentObjects.forEach(d=>d.objects.forEach(o=>o.userData.floorBaseY=o.position.y));
   floorLabels.forEach(d=>d.sprite.userData.floorBaseY=d.sprite.position.y);
   const overviewTitles=FLOOR_NAMES.map((name,floor)=>{const sprite=label(name,-12,floorY(floor)+1.2,-14.5,'#805e76',0.9);sprite.visible=false;return sprite;});
@@ -982,11 +1018,6 @@ export function createOffice(canvas,sim,onSelect){
   const observer=new ResizeObserver(resize);observer.observe(canvas.parentElement);resize();
   return {render(time){
     for(const e of sim.employees)if(e.newHire&&!avatars.some(a=>a.employee===e)){
-      const first=scene.children.length;
-      desk(...e.home,DEPTS[e.dept].color,e.facing);
-      const objects=scene.children.slice(first);
-      objects.forEach(o=>o.userData.floorBaseY=o.position.y);
-      departmentObjects.push({floor:e.homeFloor,objects});
       avatars.push(makeAvatar(e));
     }
     for(const e of sim.visitors)if(!avatars.some(a=>a.employee===e))avatars.push(makeAvatar(e));
@@ -1014,7 +1045,7 @@ export function createOffice(canvas,sim,onSelect){
       group.position.set(recipient.home[0]-.48,1.25+(overview?floorY(recipient.homeFloor):0),recipient.home[1]+Math.cos(recipient.facing)*.75);
       group.visible=overview||sim.activeFloor===recipient.homeFloor;
     }
-    if(overview!==overviewWasActive){overviewWasActive=overview;if(overview)sim.followId=null;controls.maxDistance=overview?130:85;controls.target.set(6,overview?11:0,0);camera.position.set(...(overview?[48,52,65]:initial));}
+    if(overview!==overviewWasActive){overviewWasActive=overview;if(overview)sim.followId=null;controls.maxDistance=overview?130:85;controls.target.set(6,overview?11:0,0);camera.position.set(...(overview?[52,57,76]:initial));}
     overviewTitles.forEach(sprite=>sprite.visible=overview);overviewFloors.forEach(group=>group.visible=overview);sharedObjects.forEach(o=>o.visible=!overview&&sim.activeFloor!==3);
     const followed=[...sim.employees,...sim.visitors].find(e=>e.id===sim.followId&&e.visible);
     if(followed){sim.activeFloor=followed.floor;const target=new THREE.Vector3(followed.pos[0],0,followed.pos[1]);if(tracked!==followed.id){tracked=followed.id;previousTarget.copy(controls.target);camera.position.copy(controls.target.clone().add(camera.position.clone().sub(controls.target).normalize().multiplyScalar(30)));}const next=previousTarget.clone().lerp(target,0.08);camera.position.add(next.clone().sub(controls.target));controls.target.copy(next);previousTarget.copy(next);}else{sim.followId=null;tracked=null;}
@@ -1109,7 +1140,7 @@ export function createOffice(canvas,sim,onSelect){
       const nearby=sim.employees.some(e=>e.visible&&e.floor===3&&!e.elevatorRide&&Math.hypot(e.pos[0]-x,e.pos[1]-z)<2.5);
       d.open=THREE.MathUtils.lerp(d.open,nearby?1:0,.18);d.panel.position[d.axis]=(d.base??0)+d.open*d.travel;
     });
-    avatars.forEach((a,i)=>{const e=a.employee,waitingForElevator=e.path[0]?.length===3,moving=e.path.length>0&&!waitingForElevator&&!e.elevatorRide;const home=Math.hypot(e.pos[0]-e.home[0],e.pos[1]-e.home[1])<0.1;const seated=!e.cafe&&(!e.cafeteria||e.casualClothes||e.assignment==='cook-meal'||e.assignment==='staff-rest'||(e.role==='영양사'&&home))&&!moving&&!waitingForElevator&&!e.carrying&&(home||e.assignment==='staff-rest'||e.assignment==='cook-meal'||['커피 마시며 동료와 수다 중','커피 마시며 쉬는 중','식사 시작 대기','점심 식사 중','회의 중','회의 대기','면접 중','외부 미팅 중','외부 미팅 대기','라운지에서 대기 중','방문 목적 설명 중','영업 담당자 기다리는 중'].includes(e.state));
+    avatars.forEach((a,i)=>{const e=a.employee,waitingForElevator=e.path[0]?.length===3,moving=e.path.length>0&&!waitingForElevator&&!e.elevatorRide;const home=Math.hypot(e.pos[0]-e.home[0],e.pos[1]-e.home[1])<0.1;const seated=!e.cafe&&(!e.cafeteria||e.casualClothes||e.assignment==='cook-meal'||e.assignment==='staff-rest'||(e.role==='영양사'&&home))&&!moving&&!waitingForElevator&&!e.carrying&&(home||e.state==='대표실 면담 중'||e.assignment==='staff-rest'||e.assignment==='cook-meal'||['커피 마시며 동료와 수다 중','커피 마시며 쉬는 중','식사 시작 대기','점심 식사 중','회의 중','회의 대기','면접 중','외부 미팅 중','외부 미팅 대기','라운지에서 대기 중','방문 목적 설명 중','영업 담당자 기다리는 중'].includes(e.state));
       const stockroomWorking=e.floor===STOCKROOM.floor&&e.pos[0]>=STOCKROOM.bounds.left&&e.pos[0]<=STOCKROOM.bounds.right&&e.pos[1]>=STOCKROOM.bounds.front&&e.pos[1]<=STOCKROOM.bounds.back&&(['picking','stocking'].includes(e.supplyTask?.phase)||sim.deliveries.some(delivery=>delivery.id===e.assignment&&delivery.stockStages?.[e.id]==='storing'));
       a.coffeeCup.visible=!!e.coffeeCup;
       a.uniformParts.forEach(o=>o.visible=!e.casualClothes);
@@ -1164,6 +1195,7 @@ export function createOffice(canvas,sim,onSelect){
         if(table)a.body.rotation.y=Math.atan2(table[0]-e.pos[0],table[1]-e.pos[1]);
       }
       else if(typeof e.lunchStep==='number')a.body.rotation.y=Math.PI;
+      else if(e.state==='대표실 면담 중')a.body.rotation.y=Math.atan2(CEO_HOME[0]-e.pos[0],CEO_HOME[1]-e.pos[1]);
       else if(home)a.body.rotation.y=e.facing;
       else if(e.floor===2&&e.meetingSeat!=null&&['회의 중','회의 대기'].includes(e.state))a.body.rotation.y=Math.atan2(BOARDROOM.table[0]-e.pos[0],BOARDROOM.table[1]-e.pos[1]);
       else if(e.state==='회의 참관 중')a.body.rotation.y=0;

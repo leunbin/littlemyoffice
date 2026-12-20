@@ -1,13 +1,65 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createSimulation,startDay,endDay,tick,makeSchedule,getMeetingMembers,DEPTS,DEPT_FLOORS,PROJECT_TEMPLATES,saveSimulation,loadSimulation} from './simulation.js';
-import {TEAM_CENTERS,ROOMS,ROOM_SEATS,LOBBY,CEO_RECEIPT_SPOT,planRoute} from './layout.js';
-test('eight unique team meetings followed by one leadership meeting',()=>{for(let i=0;i<100;i++){const schedule=makeSchedule(),team=schedule.filter(m=>m.kind==='team');assert.equal(schedule.length,9);assert.equal(new Set(team.map(x=>x.dept )).size,8);assert.equal(schedule[8].kind,'leadership');assert.equal(schedule[8].round,8);for(let round=0;round<9;round++){const ms=schedule.filter(x=>x.round===round);assert.ok(ms.length<=2);assert.equal(new Set(ms.map(x=>x.room)).size,ms.length);}}assert.ok(DEPTS.every(d=>d.name.endsWith('팀')));});
-test('all 42 arrive, team and nine-person leadership meetings finish, and everyone leaves',()=>{const s=createSimulation(()=>0.4);assert.equal(s.employees.length,47);startDay(s);let sawAll=false;const done=new Set();for(let i=0;i<30000;i++){tick(s,0.1);if(s.employees.every(e=>e.visible))sawAll=true;assert.ok(s.schedule.filter(m=>['gathering','active'].includes(m.status)).length<=2);for(const m of s.schedule){if(m.status==='active'&&!['gathering','eating'].includes(s.lunch?.status)){const members=getMeetingMembers(s,m);assert.equal(members.length,m.kind==='leadership'?9:5);assert.ok(members.every(e=>e.visible&&e.state==='회의 중'));if(m.kind==='leadership'){assert.equal(members.filter(e=>e.role==='팀장').length,8);assert.equal(members.filter(e=>e.role==='대표').length,1);assert.ok(s.schedule.filter(x=>x.kind==='team').every(x=>x.status==='done'));assert.equal(new Set(members.map(e=>e.meetingSeat)).size,9);}}if(m.status==='done')done.add(m.id);}if(done.size===9)break;}assert.ok(sawAll);assert.equal(done.size,9);endDay(s);for(let i=0;i<1000&&s.mode!=='idle';i++)tick(s,0.1);assert.equal(s.mode,'idle');assert.ok(s.employees.every(e=>!e.visible));startDay(s);assert.equal(s.time,0);assert.equal(s.schedule.length,9);assert.ok(s.schedule.every(m=>m.status==='waiting'));});
+import {meetingSeatsForFloor,meetingRoomForFloor,pantrySpotsForFloor,PANTRY_ROOM,TEAM_SEATS,teamBaysForFloor,ROOMS,ROOM_SEATS,LOBBY,CEO_RECEIPT_SPOT,planRoute} from './layout.js';
+test('one meeting per team and enough leadership sessions for every lead',()=>{
+ for(let i=0;i<100;i++){
+  const schedule=makeSchedule(),teams=schedule.filter(m=>m.kind==='team'),leadership=schedule.filter(m=>m.kind==='leadership');
+  assert.equal(teams.length,DEPTS.length);
+  assert.equal(new Set(teams.map(m=>m.dept)).size,DEPTS.length);
+  assert.deepEqual(leadership.flatMap(m=>m.departments),DEPTS.map((_,i)=>i));
+  assert.ok(leadership.every(m=>m.round>teams.at(-1).round));
+  for(const round of new Set(schedule.map(m=>m.round))){
+   const ms=schedule.filter(m=>m.round===round);
+   assert.ok(ms.length<=2);
+   assert.equal(new Set(ms.map(m=>m.floor)).size,ms.length);
+  }
+ }
+});
+test('all shifts arrive, teams and leadership meet, then everyone leaves',()=>{const s=createSimulation(()=>0.4);assert.equal(s.employees.length,62);startDay(s);const arrived=new Set();const done=new Set();for(let i=0;i<30000;i++){tick(s,0.1);for(const e of s.employees)if(e.visible)arrived.add(e.id);assert.ok(s.schedule.filter(m=>['gathering','active'].includes(m.status)).length<=2);for(const m of s.schedule){if(m.status==='active'&&!['gathering','eating'].includes(s.lunch?.status)){const members=getMeetingMembers(s,m);assert.equal(members.length,m.kind==='leadership'?m.departments.length+1:DEPTS[m.dept].names.length);assert.ok(members.every(e=>e.visible&&e.state==='회의 중'));if(m.kind==='leadership'){assert.equal(members.filter(e=>e.role==='팀장').length,m.departments.length);assert.equal(members.filter(e=>e.role==='대표').length,1);assert.ok(s.schedule.filter(x=>x.kind==='team').every(x=>x.status==='done'));assert.equal(new Set(members.map(e=>e.meetingSeat)).size,members.length);}}if(m.status==='done')done.add(m.id);}if(done.size===s.schedule.length)break;}assert.equal(arrived.size,s.employees.length);assert.equal(done.size,s.schedule.length);endDay(s);for(let i=0;i<1000&&s.mode!=='idle';i++)tick(s,0.1);assert.equal(s.mode,'idle');assert.ok(s.employees.every(e=>!e.visible));startDay(s);assert.ok(s.time<0);assert.equal(s.schedule.length,done.size);assert.ok(s.schedule.every(m=>m.status==='waiting'));});
 test('immediate departure cancels pending arrivals and meetings',()=>{const s=createSimulation();startDay(s);tick(s,1);endDay(s);for(let i=0;i<1000;i++)tick(s,0.1);assert.equal(s.mode,'idle');assert.ok(s.employees.every(e=>!e.visible));assert.ok(s.schedule.every(m=>m.status==='cancelled'));});
-test('each team has four facing staff, one leader and a unique appearance per person',()=>{const s=createSimulation();for(let dept=0;dept<8;dept++){const team=s.employees.filter(e=>e.dept===dept);assert.equal(team.filter(e=>e.role==='팀장').length,1);assert.equal(team.filter(e=>e.role==='팀원').length,4);assert.equal(team[0].home[0],team[2].home[0]);assert.equal(team[1].home[0],team[3].home[0]);assert.equal(Math.abs(team[0].facing-team[2].facing),Math.PI);assert.ok(TEAM_CENTERS.includes(team[4].home[0]));assert.equal(team[4].homeFloor,DEPT_FLOORS[dept]);}assert.equal(s.employees.filter(e=>e.role==='대표').length,1);assert.equal(new Set(s.employees.map(e=>JSON.stringify(e.appearance))).size,47);});
-test('routes cross glass fronts only through their door openings',()=>{const s=createSimulation();const targets=[...s.employees.map(e=>e.home),...ROOM_SEATS.flat(),[12,6.1]];for(const from of targets)for(const to of targets){let a=from;for(const b of planRoute(from,to)){if((a[1]<3.5&&b[1]>3.5)||(a[1]>3.5&&b[1]<3.5)){const x=a[0]+(b[0]-a[0])*(3.5-a[1])/(b[1]-a[1]);assert.ok(ROOMS.some(r=>Math.abs(x-(r.x+2.6))<0.01));}a=b;}}});
-test('meetings occur once per attendance while work and pantry routines continue',()=>{let seed=19;const random=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296;};const s=createSimulation(random);startDay(s);const original=s.schedule;let pantry=false;const starts=new Map();for(let i=0;i<15000;i++){const before=s.schedule.map(m=>m.status);tick(s,0.1);assert.ok(s.schedule.filter(m=>['gathering','active'].includes(m.status)).length<=2);s.schedule.forEach((m,j)=>{if(m.status==='active'&&before[j]!=='active')starts.set(m.id,(starts.get(m.id)||0)+1);});if(s.employees.some(e=>e.state==='커피 마시는 중'))pantry=true;}assert.equal(s.schedule,original);assert.ok(s.schedule.every(m=>m.status==='done'));assert.equal(starts.size,9);assert.ok([...starts.values()].every(n=>n===1));assert.ok(pantry);endDay(s);for(let i=0;i<1000&&s.mode!=='idle';i++)tick(s,0.1);assert.equal(s.mode,'idle');});
+test('one lead per team, fixed desk positions and unique staff identities',()=>{
+ const s=createSimulation();
+ for(const [dept,d] of DEPTS.entries()){
+  const team=s.employees.filter(e=>e.dept===dept);
+  assert.equal(team.filter(e=>e.role==='팀장').length,1);
+  assert.equal(team.length,d.names.length);
+  const lead=team.find(e=>e.role==='팀장');
+  assert.ok(teamBaysForFloor(DEPT_FLOORS[dept]).some(b=>b.x===lead.home[0]));
+  for(const e of team){
+   const spec=TEAM_SEATS[e.seat];
+   assert.equal(e.homeFloor,DEPT_FLOORS[dept]);
+   assert.deepEqual(e.home,[lead.home[0]+spec.offset[0],spec.offset[1]]);
+   assert.equal(e.facing,spec.facing);
+  }
+ }
+ assert.equal(s.employees.filter(e=>e.role==='대표').length,1);
+ assert.equal(new Set(s.employees.map(e=>e.id)).size,s.employees.length);
+ assert.equal(new Set(s.employees.map(e=>JSON.stringify(e.appearance))).size,s.employees.length);
+});
+test('routes between desks, meeting rooms and pantries pass through the floor doors',()=>{
+ const s=createSimulation();
+ for(const floor of [0,1,4,2]){
+  const rooms=(floor===2?[0]:[0,1]).map(i=>meetingRoomForFloor(floor,i));
+  for(const e of s.employees.filter(p=>p.dept>=0&&p.homeFloor===floor)){
+   function check(to,z,x){
+    let a=e.home,passed=false;
+    for(const b of planRoute(e.home,to,floor)){
+     if(a[1]<z&&b[1]>=z){
+      const cross=a[0]+(b[0]-a[0])*(z-a[1])/(b[1]-a[1]);
+      assert.ok(Math.abs(cross-x)<.01,'door '+floor+' at '+cross+' expected '+x);
+      passed=true;
+     }
+     a=b;
+    }
+    assert.ok(passed);
+   }
+   rooms.forEach((r,i)=>meetingSeatsForFloor(floor,i).forEach(to=>check(to,r.door[1],r.door[0])));
+   for(const to of pantrySpotsForFloor(floor))check(to,floor===0?3.5:PANTRY_ROOM.front,floor===0?6.6:PANTRY_ROOM.doorX);
+  }
+ }
+});
+test('meetings occur once per attendance while work and pantry routines continue',()=>{let seed=19;const random=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296;};const s=createSimulation(random);startDay(s);const original=s.schedule;let pantry=false;const starts=new Map();for(let i=0;i<20000;i++){const before=s.schedule.map(m=>m.status);tick(s,0.1);assert.ok(s.schedule.filter(m=>['gathering','active'].includes(m.status)).length<=2);s.schedule.forEach((m,j)=>{if(m.status==='active'&&before[j]!=='active')starts.set(m.id,(starts.get(m.id)||0)+1);});if(s.employees.some(e=>e.state==='커피 마시는 중'))pantry=true;}assert.equal(s.schedule,original);assert.ok(s.schedule.every(m=>m.status==='done'));assert.equal(starts.size,s.schedule.length);assert.ok([...starts.values()].every(n=>n===1));assert.ok(pantry);endDay(s);for(let i=0;i<1000&&s.mode!=='idle';i++)tick(s,0.1);assert.equal(s.mode,'idle');});
 test('departure during leadership meeting cancels it and sends every participant home',()=>{const s=createSimulation(()=>0.4);startDay(s);for(let i=0;i<30000&&s.schedule.at(-1).status!=='active';i++)tick(s,0.1);assert.equal(s.schedule.at(-1).status,'active');endDay(s);assert.equal(s.schedule.at(-1).status,'cancelled');for(let i=0;i<1000&&s.mode!=='idle';i++)tick(s,0.1);assert.equal(s.mode,'idle');assert.ok(s.employees.every(e=>!e.visible));});
 
 test('daily interviews escort visitors and include the three required interviewers',()=>{
@@ -22,9 +74,12 @@ test('support deliveries stamp, hand out every parcel, refill three floors and d
   let sawDeskReceipt=false;
   for(let i=0;i<40000&&!s.deliveries.every(d=>d.status==='완료');i++){
    tick(s,.1);
-   for(const e of s.employees)if(e.carrying==='영수증'){
-    assert.deepEqual(e.path.length?e.path.at(-1).slice(0,2):e.pos,CEO_RECEIPT_SPOT);
-    if(!e.path.length)assert.equal(e.floor,2);
+   for(const e of s.employees)if(e.dept===7&&e.carrying==='영수증'){
+    const receiver=s.employees.find(p=>p.id===s.deliveries[1].receiptRecipient);
+    assert.equal(receiver.dept,2);
+    const target=e.liftRequest?.target??e.elevatorRide?.target??e.path.at(-1)?.slice(0,2)??e.pos;
+    assert.deepEqual(target,[receiver.home[0]+.6,receiver.home[1]]);
+    if(!e.path.length&&!e.elevatorRide)assert.equal(e.floor,receiver.homeFloor);
    }
    const desk=s.employees.find(e=>e.stationary);
    if(s.deliveries.some(d=>d.id===desk.assignment)){
@@ -33,7 +88,8 @@ test('support deliveries stamp, hand out every parcel, refill three floors and d
    for(const d of s.deliveries)if(d.receivedCount>0){
     sawDeskReceipt=true;const driver=s.visitors.find(v=>v.id===d.driver);
     assert.ok(['퇴장 중','퇴장 완료'].includes(driver.state));assert.equal(driver.carrying,null);
-    assert.ok(['경영지원팀 호출 중','물품 인수 중'].includes(d.status));
+    if(d.status==='배달 중')assert.equal(d.receivedCount,d.packages.filter(p=>p.status==='대기').length);
+    else assert.ok(['경영지원팀 호출 중','물품 인수 중'].includes(d.status));
    }
   }
   assert.ok(sawDeskReceipt);
@@ -68,7 +124,7 @@ test('parcels go to home desks without interrupting busy recipients',()=>{
   for(const r of recipients){assert.equal(r.assignment,'busy');assert.equal(r.state,'회의 중');assert.deepEqual(r.pos,LOBBY.welcome);}
   for(const pack of d.packages)if(pack.status==='이동 중'){
    const worker=workers.find(e=>e.id===pack.worker),recipient=recipients.find(e=>e.id===pack.recipient);
-   assert.deepEqual(worker.path.at(-1)?.slice(0,2)??worker.pos,[recipient.home[0]+.6,recipient.home[1]]);
+   assert.deepEqual(worker.liftRequest?.target??worker.elevatorRide?.target??worker.path.at(-1)?.slice(0,2)??worker.pos,[recipient.home[0]+.6,recipient.home[1]]);
   }
  }
  assert.equal(d.status,'완료');assert.ok(d.packages.every(p=>p.deliveredAt!=null));
@@ -120,12 +176,14 @@ test('basement cafeteria serves every employee at 12:30 and restores their work'
  const s=createSimulation(()=>.4);startDay(s);
  assert.equal(s.employees.filter(e=>e.role==='식당 아주머니').length,4);
  assert.equal(s.employees.filter(e=>e.role==='영양사').length,1);
- for(let i=0;i<4201;i++)tick(s,.1);
+ while(s.time<600&&s.lunch?.status!=='eating')tick(s,.1);
  assert.equal(s.lunch.status,'eating');
- assert.ok(s.employees.filter(e=>!e.cafeteria).every(e=>e.floor===3&&e.state==='점심 식사 중'));
+ assert.ok(s.lunch.started>=420);
+ assert.ok(s.employees.some(e=>e.floor===3&&e.lunchStep==='seated'));
  const storage={setItem(k,v){this.value=v;},getItem(){return this.value;}};
- saveSimulation(s,storage);const restored=loadSimulation(storage);assert.equal(restored.employees.length,47);
- for(let i=0;i<650;i++)tick(restored,.1);
+ saveSimulation(s,storage);const restored=loadSimulation(storage);assert.equal(restored.employees.length,s.employees.length);
+ while(restored.time<780&&restored.lunch.status!=='done')tick(restored,.1);
+ assert.ok(restored.employees.filter(e=>!e.cafeteria&&!e.cafe).every(e=>e.mealStartedAt>=420&&e.mealFinishedAt>=e.mealStartedAt+10));
  assert.equal(restored.lunch.status,'done');
  assert.ok(restored.employees.every(e=>e.assignment!=='lunch'));
 });
@@ -183,14 +241,14 @@ test('targeted interview, onboarding, pay, promotion and bonus survive reload',a
  const {executiveOffice,decide}=await import('./simulation.js');
  const {personnelAction,grade,salary,expectation,cash,occupied}=await import('./personnel.js');
  const s=createSimulation(()=>.4);
- executiveOffice(s).recruit=2;
+ executiveOffice(s).recruit=4;
  startDay(s);
- assert.equal(s.interviews[0].dept,2);
+ assert.equal(s.interviews[0].dept,4);
  const until=fn=>{for(let i=0;i<8000&&!fn();i++)tick(s,.2);assert.ok(fn())};
- until(()=>s.office.requests.some(r=>r.target===2));
- const r=s.office.requests.find(r=>r.target===2);
+ until(()=>s.office.requests.some(r=>r.target===4));
+ const r=s.office.requests.find(r=>r.target===4);
  decide(s,r,'승인');
- assert.ok(occupied(s,2));
+ assert.ok(occupied(s,4));
  until(()=>r.ready);
  endDay(s);until(()=>s.mode==='idle');startDay(s);
  const e=s.employees.find(e=>e.newHire);
@@ -213,5 +271,81 @@ test('targeted interview, onboarding, pay, promotion and bonus survive reload',a
  const saved=loadSimulation(storage);
  assert.equal(saved.employees.find(x=>x.newHire).salary,target);
  assert.equal(saved.employees.length,s.employees.length);
- until(()=>s.schedule.find(m=>m.dept===2).status==='done');
+ until(()=>s.schedule.find(m=>m.dept===4).status==='done');
+});
+
+test('executive visit, two clients, dismissal and reload',async()=>{
+ const {personnelAction,expectation}=await import('./personnel.js');
+ const s=createSimulation(()=>.61);
+ startDay(s);
+ const e=s.employees.find(p=>p.dept===0&&p.role==='팀원');
+ const boss=s.employees.find(p=>p.role==='대표');
+ personnelAction(s,e,'raise',expectation(e));
+ assert.equal(new Set(s.clientMeetings.map(m=>m.company)).size,2);
+ let seated=false;
+ while(s.time<1150){
+  tick(s,.25);
+  if(e.state==='대표실 면담 중'){
+   assert.equal(e.floor,2);
+   assert.ok(Math.hypot(e.pos[0]-11.3,e.pos[1]-7.3)<.01);
+   assert.equal(boss.assignment,e.assignment);
+   seated=true;
+  }
+ }
+ assert.ok(seated);
+ assert.deepEqual(s.clientMeetings.map(m=>m.status),['완료','완료']);
+ assert.ok(s.office.mail.some(m=>m.body.includes('참석 · ')));
+ personnelAction(s,e,'fire');
+ endDay(s);
+ for(let i=0;i<3000&&s.mode!=='idle';i++)tick(s,.25);
+ startDay(s);
+ const storage={setItem(k,v){this.v=v},getItem(){return this.v}};
+ saveSimulation(s,storage);
+ assert.ok(!loadSimulation(storage).employees.some(p=>p.id===e.id));
+});
+
+test('engineering floor and archived follow-up report',async()=>{
+ const {delegate}=await import('./simulation.js');
+ const {floorLevel}=await import('./layout.js');
+ const s=createSimulation(()=>.32);
+ startDay(s);
+ const dev=s.employees.filter(e=>floorLevel(e.homeFloor)===2);
+ assert.equal(dev.length,12);
+ for(const dept of new Set(dev.map(e=>e.dept)))assert.equal(dev.filter(p=>p.dept===dept).length,3);
+ assert.equal(floorLevel(s.employees.find(e=>e.role==='대표').homeFloor),3);
+ while(s.time<250)tick(s,.25);
+ assert.ok(dev.every(e=>e.visible));
+ const record=s.office.minutes[0];
+ delegate(s,record.id,record.title+' 후속 보고',record.dept);
+ const job=s.office.jobs[0];
+ while(s.time<390&&!job.report)tick(s,.25);
+ assert.equal(job.report.sections.length,5);
+ assert.doesNotMatch(JSON.stringify(job.report),/화장실|휴식 중|출근 중|복귀 중|재실/);
+ assert.ok(job.report.sections.some(([name])=>name==='사업 위험'));
+ assert.ok(s.office.mail.some(m=>m.reportId===record.id));
+ const storage={setItem(k,v){this.v=v},getItem(){return this.v}};
+ saveSimulation(s,storage);
+ assert.deepEqual(loadSimulation(storage).office.jobs[0].report,job.report);
+});
+
+test('five fixed desks per team, two hires reuse empty engineering seats',async()=>{
+ const {occupied,vacancy}=await import('./personnel.js');
+ const s=createSimulation(()=>.4);
+ const team=d=>s.employees.filter(e=>e.dept===d);
+ assert.deepEqual([4,5,7].map(d=>team(d).length),[4,4,5]);
+ assert.equal(vacancy(s,4),3);
+ assert.equal(vacancy(s,5),3);
+ assert.equal(vacancy(s,7),-1);
+ const {executiveOffice}=await import('./simulation.js');
+ executiveOffice(s).requests=[0,1].map(i=>({kind:'hire',target:3,candidate:'테스트'+i,ready:true,status:'승인'}));
+ startDay(s);
+ assert.ok(occupied(s,3));
+ const storage={setItem(k,v){this.v=v},getItem(){return this.v}};
+ saveSimulation(s,storage);
+ for(const sim of [s,loadSimulation(storage)]){
+  const dev=sim.employees.filter(e=>e.dept===3);
+  assert.deepEqual(dev.map(e=>e.seat).sort(),[0,1,2,3,4]);
+  assert.equal(new Set(dev.map(e=>e.home.join(','))).size,5);
+  assert.ok(dev.every(e=>e.home[1]<=-4));
+ }
 });

@@ -69,11 +69,12 @@ export const TEAM_CENTERS = [-6,0,6];
 export const TEAM_BAYS=TEAM_CENTERS;
 export const TEAM_PREFERRED_FLOORS=[0,0,2,1,1,1,2,0];
 export function teamBaysForFloor(floor){
-  const extra=floor===0?[{x:12,zOffset:0}]:floor===1?[{x:12,zOffset:14}]:[];
+  if(floor===3)return [];
+  const extra=floor===0||floor===4?[{x:12,zOffset:0}]:floor===1?[{x:12,zOffset:14}]:[];
   return [...TEAM_BAYS.map(x=>({x,zOffset:0})),...extra];
 }
 export function allocateDepartments(departments){
-  const bays=[0,1,2].map(teamBaysForFloor),used=bays.map(()=>new Set());
+  const bays=[0,1,2,3,4].map(teamBaysForFloor),used=bays.map(()=>new Set());
   return departments.map((department,index)=>{
     const preferred=department.floor??TEAM_PREFERRED_FLOORS[index];
     const floor=used[preferred]&&used[preferred].size<bays[preferred].length?preferred:used.findIndex((slots,floor)=>slots.size<bays[floor].length);
@@ -92,13 +93,20 @@ export const ENTRANCE_HALL={bounds:{left:18,right:30,front:-6,back:12.8},company
 const pantryFront=ENTRANCE_HALL.companyDoor[1]+4.8/2+.14;
 export const DINING_LOUNGE={left:5.65,right:CAFE.bounds.left,front:pantryFront,back:CAFE.bounds.back};
 export const CAFE_DINING_DOOR={x:DINING_LOUNGE.left,z:CAFE.customerAisleZ,width:1.65,approachX:DINING_LOUNGE.left-.8,entry:[CAFE.bounds.left+.65,CAFE.customerAisleZ]};
-export const PANTRY_ROOM={left:18,right:30,front:pantryFront,back:ENTRANCE_HALL.bounds.back,depth:7,floorWidth:8,centerX:23,furnitureCenterZ:8.8,scale:1,doorX:ENTRANCE_HALL.accessX,doorWidth:2.8};
+export const PANTRY_ROOM={left:18,right:30,front:pantryFront,back:ENTRANCE_HALL.bounds.back,depth:7,floorWidth:8,centerX:23,furnitureCenterZ:8.8,scale:1,doorX:20,doorWidth:2.8};
 export const ENTRY = [...ENTRANCE_HALL.streetDoor];
 export function elevatorDoor(index=0){return [ENTRANCE_HALL.liftXs[index],ENTRANCE_HALL.bounds.front];}
 export function elevatorLanding(floor,index=0){return [ENTRANCE_HALL.liftXs[index],-4.4];}
 export function elevatorQueuePoint(index,slot=0){return [ENTRANCE_HALL.liftXs[index]+(slot%4-1.5)*.6,-4.8+Math.floor(slot/4)*.65];}
-function hallAccessPath([x,z]){return z>1.5?[[ENTRANCE_HALL.accessX,z],[ENTRANCE_HALL.accessX,.2]]:[[x,.2]];}
-export const floorLevel=floor=>floor===3?-1:floor;
+function hallAccessPath([x,z],floor){
+ if(floor!==0&&floor!==3&&z>1.5){
+  const lane=x>24?27:20;
+  return [[lane,z],[lane,5.4],[PANTRY_ROOM.doorX,5.4],[PANTRY_ROOM.doorX,.2]];
+ }
+ return z>1.5?[[ENTRANCE_HALL.accessX,z],[ENTRANCE_HALL.accessX,.2]]:[[x,.2]];}
+// Persistent floor IDs keep the original executive office and basement saves valid.
+export const FLOOR_ORDER=[0,1,4,2,3];
+export const floorLevel=floor=>[0,1,3,-1,2][floor];
 export const LOBBY = {floor:0,dividerX:18,reception:[23,10],staff:[23,11.2],waiting:[23,8.4],delivery:[28.1,6.25],door:[18,.2],elevator:elevatorLanding(0),elevatorWall:elevatorDoor(0),loungeCenter:[23,4.6],loungeSpots:[[21.8,4.6],[23,4.6],[24.2,4.6]],welcome:[25.6,6.2]};
 export const LOBBY_DELIVERY={pickup:[[26,6.8],[26.65,6.8],[27.3,6.8],[27.95,6.8]],parcelStack:[26.85,5.45],supplyStack:[28.55,5.45]};
 export const ACTIVITY_VENUES={
@@ -108,9 +116,10 @@ export const ACTIVITY_VENUES={
 export const TOUR_STOPS=[
   {floor:0,name:'1층 로비·안내 데스크',position:[26,6.2]},
   {floor:0,name:'1층 영업·인사 업무 공간',position:[2,.7]},
-  {floor:1,name:'2층 개발·기획·디자인 공간',position:[0,.7]},
-  {floor:2,name:'3층 회장실',position:[3.2,4.4]},
-  {floor:2,name:'3층 정원',position:[12.1,-2.6]},
+  {floor:1,name:'2층 기획·디자인 UX 스튜디오',position:[0,.7]},
+  {floor:4,name:'3층 개발센터',position:[4,1]},
+  {floor:2,name:'4층 회장실',position:[3.2,4.4]},
+  {floor:2,name:'4층 정원',position:[12.1,-2.6]},
 ];
 export const RESTROOMS=[{name:'남자 화장실',sign:'MEN',x:-15.6,z:-6,color:'#95aabb'},{name:'여자 화장실',sign:'WOMEN',x:-15.6,z:-10.2,color:'#be9bad'}];
 export const TEAM_SEATS = [
@@ -122,8 +131,19 @@ export const ROOM_SEATS = ROOMS.slice(0,2).map(r=>[[r.x-1.75,6],[r.x+1.75,6],[r.
 export const BOARDROOM={name:'대회의실',x:-8.25,bounds:{left:-16,right:-.5,front:3.5,back:12.5},door:[-2.3,3.5],visitor:[-2.3,4.4],table:[-8.2,8]};
 export const BOARDROOM_SEATS=[[-14.7,8],...[-12.6,-10.4,-8.2,-6,-3.8].flatMap(x=>[[x,5.9],[x,10.1]]),[-1.7,8]];
 export const CHAIRMAN_OFFICE={name:'회장실',bounds:{left:.5,right:17.6,front:3.5,back:12.5},door:[3.2,3.5],reception:[4.9,7.5],desk:[12.4,9.1]};
-export function meetingSeatsForFloor(floor,room=0){return floor===2?BOARDROOM_SEATS:ROOM_SEATS[room];}
-export function meetingRoomForFloor(floor,room=0){return floor===2?BOARDROOM:{...ROOMS[room],bounds:{left:ROOMS[room].x-3.8,right:ROOMS[room].x+3.8,front:3.5,back:11.3},door:[ROOMS[room].x+2.6,3.5],visitor:[ROOMS[room].x,4.9]};}
+// On the product and engineering floors room A faces the east team bays.
+const EAST_SEATS=ROOM_SEATS[0].map(([x,z])=>[x+24,z]);
+export function meetingSeatsForFloor(floor,room=0){
+ if(floor===2)return BOARDROOM_SEATS;
+ return (floor===1||floor===4)&&room===0?EAST_SEATS:ROOM_SEATS[room];
+}
+export function meetingRoomForFloor(floor,room=0){
+ if(floor===2)return BOARDROOM;
+ const upper=floor===1||floor===4;
+ const x=upper&&room===0?12:ROOMS[room].x;
+ const name=upper?(floor===1?['시안 리뷰룸','기획 회의실']:['기술 검토실','개발 회의실'])[room]:ROOMS[room].name;
+ return {x,name,bounds:{left:x-3.8,right:x+3.8,front:3.5,back:11.3},door:[x+2.6,3.5],visitor:[x,4.9]};
+}
 export function meetingRoomName(floor,room=0){return meetingRoomForFloor(floor,room).name;}
 export const CEO_HOME = [12.4,10.5];
 export const CEO_RECEIPT_SPOT = [14.9,7.3];
@@ -178,7 +198,7 @@ function accessPath([x,z],floor) {
     return [[aisle,z],[aisle,4.4],[doorX,4.4],[doorX,doorZ],[doorX,0]];
   }
   if(floor===CAFE.floor&&inCafe([x,z]))return [...cafeExitPath([x,z]),[CAFE.entry[0],.2],[18,.2],[16.6,.2],[16.6,-1]];
-  if(x>=ENTRANCE_HALL.bounds.left)return [...(floor!==0&&floor!==3&&z>1.5?[[x<23.5?20:27,z],[x<23.5?20:27,2.2],[ENTRANCE_HALL.accessX,2.2],[ENTRANCE_HALL.accessX,.2]]:hallAccessPath([x,z])),[18,.2],[16.6,.2],[16.6,floor===3?-1:0]];
+  if(x>=ENTRANCE_HALL.bounds.left)return [...hallAccessPath([x,z],floor),[18,.2],[16.6,.2],[16.6,floor===3?-1:0]];
   if(floor===3){
     if(atTrayReturn([x,z]))return [[3,z],[3,-1]];
     if(x>=STAFF_ROOM.bounds.left&&x<=STAFF_ROOM.bounds.right&&z>=STAFF_ROOM.bounds.front&&z<=STAFF_ROOM.bounds.back){
@@ -254,7 +274,7 @@ export function planRoute(from,to,floor,useCafeDiningDoor=false){
     if(onApron(from)&&onApron(to))return [[...to]];
   }
   if(from[0]>=18&&to[0]>=18){
-    const points=[...hallAccessPath(from),...hallAccessPath(to).reverse(),[...to]];let previous=from;
+    const points=[...hallAccessPath(from,floor),...hallAccessPath(to,floor).reverse(),[...to]];let previous=from;
     return points.filter(p=>{if(Math.hypot(p[0]-previous[0],p[1]-previous[1])<.01)return false;previous=p;return true;});
   }
   if(floor===3&&from[1]<CAFETERIA.kitchenBoundary&&to[1]<CAFETERIA.kitchenBoundary){

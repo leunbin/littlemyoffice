@@ -1,0 +1,70 @@
+﻿.app .side-panel.desk-wide{inset:2vh 2vw;padding:clamp(42px,7vh,82px) 7% 88px;border:6px solid #191923;border-radius:23px;overflow:hidden;box-shadow:0 0 0 1px #d0cbd7,0 0 0 100vmax #171428b8;background:radial-gradient(ellipse 86% 84% at 94% 126%,#423383 22%,#9f83ed 49%,#eac9ff 50%,transparent 71%),radial-gradient(ellipse 105% 96% at 5% 117%,#722d96 24%,#ed89bc 54%,#ffcfe3 55%,transparent 77%),linear-gradient(130deg,#7670d7,#c5aaff 46%,#ffcee3)}
+.app .desk-wide.zoom{padding:32px 0 70px;inset:0}
+.app .desk-wide .business-pc{position:static;margin:0;background:#ffffffad;box-shadow:0 22px 62px #23173f50,0 0 0 1px #32284224;border-radius:15px;color:#292735;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Malgun Gothic",sans-serif}
+.system-bar{position:absolute;inset:0 0 auto;height:30px;display:flex;align-items:center;gap:14px;padding:0 16px;background:#ffffff55;font-size:13px;color:#242039}
+.app .system-bar button{padding:3px;background:transparent;color:inherit;font-size:12px}
+.system-bar time{margin-left:auto;font-weight:600}
+.app .desk-wide .business-pc>header{padding:0 18px;height:50px;background:linear-gradient(90deg,transparent 184px,#fff 184px);border-bottom:1px solid #34294810}
+.app .lights{display:flex;gap:8px;width:166px}
+.app .lights button{width:13px;height:13px;min-height:0;min-width:0;border-radius:50%;margin:0;padding:0;background:#ff6059;border:1px solid #0001}
+.app .lights button:nth-child(2){background:#ffbd44}
+.app .lights button:last-child{background:#29c840}
+.app .lights:hover button:before{content:'×';display:block;font:12px/10px system-ui;color:#422d24}
+.app .lights:hover button:nth-child(2):before{content:'−'}
+.app .lights:hover button:last-child:before{content:'+'}
+.app .desk-wide .business-pc nav.menu-library{background:#faf9ff50;overflow:auto;justify-content:flex-start;scrollbar-width:thin;padding:6px 10px}
+.app .desk-wide .menu-library h3{color:#716b7e;margin:9px 8px 4px}
+.app .desk-wide .menu-library button{display:flex;gap:9px;align-items:center;font-size:13px;padding:6px 10px;color:#34303f;border-radius:7px;background:none}
+.app .desk-wide .menu-library button svg{color:#546ad1}
+.app .desk-wide .menu-library button[aria-pressed=true]{background:#54427520;font-weight:650}
+.app .desk-wide .menu-library button:hover{background:#fff7}
+.app .desk-wide .desktop-scroll{display:block;overflow:auto;background:#fff;padding:22px max(22px,calc((100% - 760px)/2));scrollbar-width:thin}
+.desktop-scroll .page-flow{height:auto;columns:auto;overflow:visible}
+.app .desktop-scroll .page-flow article,.app .desktop-scroll .personnel section{background:#f7f7fb;border:1px solid #e9e8ef;border-radius:12px}
+.app .desktop-scroll .brief-head{background:linear-gradient(115deg,#ece9ff,#fff0f7);color:#30294a;border-radius:16px}
+.app .desktop-scroll .brief-head :is(small,h2,button){color:#423b63}
+.app .desktop-scroll button.primary{background:#496bd8;color:white}
+.dock{display:flex;gap:9px;position:absolute;bottom:10px;left:50%;transform:translateX(-50%);padding:8px 10px 10px;background:#fff6;border:1px solid #fff9;border-radius:21px;box-shadow:0 8px 24px #3522602e;backdrop-filter:blur(20px)}
+.app .dock button{position:relative;display:grid;place-items:center;color:white;background:linear-gradient(#6dcaff,#0069ef);padding:0;width:46px;height:46px;border-radius:12px;box-shadow:inset 0 1px 2px #fffa,0 2px 4px #30264c30;transition:transform .16s}
+.dock svg{width:29px;height:29px}
+.app .dock button:first-child{background:linear-gradient(100deg,#80bfff 49%,#2f72d8 50%)}
+.app .dock button:nth-child(3){background:white;color:#de4553;font:700 10px system-ui}
+.dock span b{display:block;color:#252532;font:500 22px system-ui}
+.app .dock button:nth-child(4){background:linear-gradient(#ffa6ba,#eb426c)}
+.app .dock button:nth-child(5){background:linear-gradient(#6ce1f8,#318ddd)}
+.app .dock button:nth-child(6){background:linear-gradient(#cda4ff,#8353d7)}
+.app .dock button:nth-child(7){background:linear-gradient(#69dcab,#129d7d)}
+.app .dock button:hover{transform:translateY(-7px) scale(1.12)}
+.dock button[aria-pressed=true]:after{content:"";position:absolute;bottom:-7px;left:45%;width:4px;height:4px;background:#392554;border-radius:50%}
+.dock em{position:absolute;right:-4px;top:-4px;background:#e43854;color:white;font:11px system-ui;padding:2px 4px;border-radius:12px}
+.app .desk-wide.minimized .business-pc{background:none;box-shadow:none;border:0}
+.app .minimized .business-pc>:not(.dock):not(.system-bar){display:none}
+.app .desk-wide .desk-alert{top:36px;right:12px}
+@media(max-width:950px),(max-height:649px){
+.app .side-panel.desk-wide{inset:0;padding:32px 3px 57px;border-width:2px}
+.app .desk-wide .business-pc>header{height:36px;background:white}
+.app .desk-wide .lights{width:auto}
+.app .desk-wide .desktop-scroll{padding:14px}
+.app .dock button{width:min(10vw,34px);height:34px;border-radius:9px}
+.app .dock{bottom:2px;gap:6px}
+.dock svg{width:21px;height:21px}
+.dock span b{font-size:16px}
+.system-bar{gap:6px;padding:0 6px;font-size:11px}
+.system-bar button:not(:last-child),.compact-nav svg{display:none}
+.app .desk-wide .business-pc nav.menu-library.open{inset:115px 4px 58px;background:#f5f3ff}
+.telemetry{gap:3px;padding:4px}
+.telemetry button{font-size:10px;padding:4px}
+.telemetry b{display:block;float:none;font-size:11px}
+.telemetry progress{display:none}
+}
+
+.report{padding-block:10px;break-inside:auto}
+.report summary,.report a{cursor:pointer;color:#5256b9;font-weight:650}
+.report section{background:white;padding:20px;margin:10px 0;border:1px solid #dadce7;border-top:4px solid #6652a2;box-shadow:0 4px 14px #4439840b}
+.report blockquote{margin:16px 0;padding:14px;background:#f3f1ff;color:#403463;font-weight:600;line-height:1.6}
+.app .report h3{font-size:14px;color:#52468a;border-bottom:1px solid #e6e5ec;padding-bottom:7px;margin:20px 0 8px}
+.app .report p{line-height:1.7;color:#353442}
+.app .page-flow article:has(.report[open]){break-inside:auto}
+
+.app .desk-wide .business-pc .menu-library button{justify-content:flex-start}
+.app .menu-library button em{margin-left:auto}

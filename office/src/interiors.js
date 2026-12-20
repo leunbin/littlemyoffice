@@ -1,10 +1,12 @@
-import {DOCUMENT_STATION,TEAM_BAYS} from './layout.js';
+import {meetingRoomForFloor,floorLevel,DOCUMENT_STATION,TEAM_BAYS} from './layout.js';
 import * as THREE from 'three';
 
 const THEMES = [
   {accent:'#a18c73',carpet:'#b9bab2',wall:'#ded7cb',title:'01  CLIENT & PEOPLE',subtitle:'고객과 동료를 맞이하는 공간'},
   {accent:'#667f8a',carpet:'#aab6bb',wall:'#d7e1e2',title:'02  PRODUCT & CREATIVE',subtitle:'기획에서 제품까지, 함께 만드는 공간'},
-  {accent:'#6e7767',carpet:'#b1b5a8',wall:'#d8dbd0',title:'03  MANAGEMENT',subtitle:'회사의 다음을 준비하는 공간'},
+  {accent:'#6e7767',carpet:'#b1b5a8',wall:'#d8dbd0',title:'04  MANAGEMENT',subtitle:'회사의 다음을 준비하는 공간'},
+  null,
+  {accent:'#7063a0',title:'03  ENGINEERING',subtitle:'제품 개발과 서비스 운영'},
 ];
 
 export function remodelOffice({scene,box,sphere,label,plant,departmentObjects,employees}){
@@ -29,7 +31,7 @@ export function remodelOffice({scene,box,sphere,label,plant,departmentObjects,em
   const board=(x,z,title,accent)=>{box(x,1.65,z,2.5,1.5,.1,'#535f5e');box(x,1.65,z-.065,2.35,1.36,.03,'#f0f0e8');label(title,x,2.68,z-.1,accent,.4);for(let col=0;col<3;col++){box(x-.72+col*.72,1.99,z-.09,.55,.035,.02,accent);for(let row=0;row<2;row++)box(x-.72+col*.72,1.72-row*.38,z-.1,.45,.25,.02,['#d7c8a8','#a6bcbb','#c7b6c7'][col]);}};
   const strip=(x,z,w)=>{box(x,3.05,z,w,.07,.22,'#59645f');box(x,3,z,w-.16,.035,.14,new THREE.MeshStandardMaterial({color:'#fff4d9',emissive:'#fff1d0',emissiveIntensity:.5}));};
 
-  for(let floor=0;floor<3;floor++){
+  for(const floor of [0,1,4,2]){
     const before=new Set(scene.children),theme=THEMES[floor];
     // Continuous porcelain tile flooring across departments and circulation.
     box(0,.19,0,35.65,.04,25.6,'#e5e1d8');
@@ -80,16 +82,19 @@ export function remodelOffice({scene,box,sphere,label,plant,departmentObjects,em
     });
     const centers=departments.map(dept=>employees.find(e=>e.dept===dept&&e.role==='팀장').home[0]).filter(x=>TEAM_BAYS.includes(x)).sort((a,b)=>a-b);
     for(const x of TEAM_BAYS.filter(x=>!centers.includes(x))){
+      if(floor!==0)continue;
       box(x,.23,-7.5,5.6,.035,10,'#dce0d5');
       label('확장 예정 · 공용 라운지',x,3.08,-2.2,theme.accent,.45);
       label('FLEX / FUTURE TEAM',x,.3,-1.6,'#7c8b79',.38);
     }
+    if(floor===1)centers.splice(1,0,0);
     for(let i=1;i<centers.length;i++){
       const x=(centers[i-1]+centers[i])/2;
       // Thin fixed partitions stop before the department entrance.
-      box(x,1.4,-7.55,.18,2.8,9.5,'#dedbd4');
-      box(x,.32,-7.55,.2,.22,9.5,'#b5b4ad');
-      box(x,2.82,-7.55,.22,.06,9.5,'#c6c4bb');
+      const height=floor===0?2.8:1.18;
+      box(x,.23+height/2,-7.55,.14,height,9.5,theme.wall);
+      box(x,.25+height,-7.55,.22,.07,9.5,'#ba9d7f');
+      if(floor!==0)for(const z of [-10.5,-7.4,-4.2])plant(x,z,.62);
     }
     // Window wall: dark mullions and spandrels replace pastel wall panels.
     box(0,.36,-12.65,35.5,.45,.15,'#a6ada8');
@@ -100,13 +105,13 @@ export function remodelOffice({scene,box,sphere,label,plant,departmentObjects,em
     box(-17.85,.16,0,.08,.22,25.5,'#8c938b');
     label(theme.title,-4,3.5,-12.25,theme.accent,.78);
     label(theme.subtitle,-4,2.98,-12.2,'#70796e',.37);
-    if(floor!==0){box(17.15,1.55,-3.1,.5,1.45,.12,'#586560');label(`${floor+1}F`,17.15,2.5,-3.1,theme.accent,.5);}
+    if(floor!==0){box(17.15,1.55,-3.1,.5,1.45,.12,'#586560');label(`${floorLevel(floor)+1}F`,17.15,2.5,-3.1,theme.accent,.5);}
     box(-17.86,1.5,1.6,.06,2.4,2.2,theme.wall);
     // Meeting rooms: presentation screens, cameras, notepads and service credenzas.
-    (floor===2?[]:[-12,-4]).forEach(x=>{
+    (floor===2?[]:[0,1].map(i=>meetingRoomForFloor(floor,i).x)).forEach(x=>{
       box(x,1.9,11.05,3.1,1.65,.12,'#344443');box(x,1.9,10.97,2.85,1.4,.035,'#67858b');
       box(x,2.82,10.98,.35,.1,.12,'#4f5b58');sphere(x,2.82,10.89,.035,'#192823');
-      label(floor===0?'INTERVIEW & MEETING':floor===1?'PROJECT REVIEW':'MANAGEMENT MEETING',x,2,10.88,'#ecede2',.36);
+      label(floor===0?'INTERVIEW & MEETING':floor===1?'PROJECT REVIEW':'ENGINEERING REVIEW',x,2,10.88,'#ecede2',.36);
       box(x,.99,7.1,.48,.035,.3,'#4d5b57');
       [-1,1].forEach(side=>{box(x+side*.65,1.035,7.2,.35,.025,.5,'#f0eddf');box(x+side*.64,1.08,7.65,.09,.13,.09,'#d9e0d9');});
       strip(x,7.2,3);
@@ -129,9 +134,6 @@ export function remodelOffice({scene,box,sphere,label,plant,departmentObjects,em
         board(6,-5,'STRATEGY & FINANCE',theme.accent);
         label('STRATEGY LOUNGE',6,2.8,-11.7,theme.accent,.5);
       }
-      // Garden decking stays inside its existing footprint, away from restroom doors.
-      for(let z=-10.3;z<-3.8;z+=.32)box(12.5,.17,z,4.6,.045,.27,'#ac9579');
-      label('QUIET GARDEN',12.5,2.8,-11.3,'#6c8068',.5);
     }
     departmentObjects.push({floor,objects:scene.children.filter(o=>!before.has(o))});
   }
