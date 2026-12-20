@@ -1,0 +1,61 @@
+:root{--ink:#432e39;--muted:#76606b;--line:#eadde1;--action:#984c6a;--wash:#f9eaf0;--panel:#fffafb;background:#f4ebed;color:var(--ink);font-variant-numeric:tabular-nums}
+.app{padding:0 16px 16px;max-width:none}
+.page-heading{margin:0 -16px 14px;padding:0 22px;background:#623e50;color:#fff;min-height:60px;gap:22px;border-bottom:2px solid #d8a6b8}
+.page-heading h1{font-size:18px;font-weight:650;letter-spacing:-.6px;display:flex;align-items:center;gap:12px}
+.page-heading h1 i{width:7px;height:21px;transform:skew(-19deg);background:#eda4bd;box-shadow:9px 0 #ffdae6;margin-right:9px}
+.command-strip,.day-control{display:flex;align-items:center;gap:10px}
+.command-strip{margin-right:auto}
+.command-strip time{font:600 14px ui-monospace,Consolas,monospace;letter-spacing:.4px;padding:0 18px;border-inline:1px solid #95697d}
+.command-strip button,.page-heading .primary{padding:9px 13px;border-radius:4px;font-size:13px;color:#fffafa;background:#80576a;box-shadow:none}
+.command-strip b{color:#ffdae5}
+.page-heading .primary{background:#a45173}.page-heading .primary.leave{background:#835a6d}
+.page-heading .status,.page-heading .status.live{color:#eff7fa;background:transparent}
+.page-heading .status.live i,.business-pc .pc-dot{background:#63dec4}
+.workspace{height:calc(100dvh - 90px);max-height:none;gap:12px}
+@media(min-width:951px){.workspace{grid-template-columns:minmax(0,1fr) clamp(355px,27vw,455px)}}
+.office-card,.side-panel,.side-panel.desk-wide{border:1px solid #e1d2d8;background:white;border-radius:6px}
+.card-top,.floor-bar,.scene-footer,.scene-hint,.activity,.transport-status{background:var(--panel);border-color:var(--line)}
+.card-top{min-height:50px;padding:10px 14px;background:white}
+.office-summary h2,.office-summary strong,.transport-heading,.transport-cars strong,.activity h3,.employee-list h3,.panel-heading h2,.executive,.pc-content strong,.pc-content h3{color:var(--ink)}
+.office-summary span,.floor-bar small,.text-button,.scene-hint,.legend span,.activity p,.activity time,.transport-cars span,.transport-cars small,.transport-average,.transport-heading span,.pc-content p,.pc-content small,.pc-content label,.executive small,.executive h3,.meeting-info small,.employee-list small{color:var(--muted)}
+.floor-bar{padding:6px 12px;gap:4px;border-block:1px solid var(--line)}
+.floor-bar button,.playback button,.text-button,.follow-actions button,.expanded-floor-nav button{border-radius:4px;font-size:12px;color:#755867}
+.floor-bar button[aria-pressed=true],.playback button.chosen,.expanded-floor-nav button[aria-pressed=true],.executive button.primary,.follow-actions button{background:var(--action);color:white;box-shadow:none}
+.floor-bar button[aria-pressed=true] small{color:#ffe2ec}
+.transport-status{padding:9px 14px}
+.transport-cars{margin:5px 0;gap:6px}
+.transport-cars>div{border-color:var(--line);border-radius:3px;gap:1px;background:white;padding:6px 9px}
+.business-pc>header{background:#704354;padding:9px 14px;color:white}
+.business-pc header small{font:12px Consolas,monospace}
+.business-pc .desk-nav{background:#fcf5f7;grid-template-columns:repeat(6,minmax(0,1fr));gap:2px;border-bottom:1px solid var(--line);padding:5px}
+.business-pc .desk-nav button:nth-child(n){border-radius:3px;color:#745462;letter-spacing:-.4px}
+.business-pc .desk-nav button[aria-pressed=true]{background:white;box-shadow:inset 0 -2px var(--action);color:#954660}
+.desk-nav em{background:#a54023}
+.desk-alert{background:#fff3d8;color:#724508}
+.pc-content,.desk-wide .directory-section{background:white;scrollbar-color:#be9da9 transparent}
+.pc-content article,.executive article.focus,.personnel section,.work-row,.person-pop,.notice,.building-caption{border:1px solid var(--line)!important;border-radius:5px;background:#fff!important;color:var(--ink)}
+.executive article.focus{border-left:3px solid var(--action)!important}
+.pc-content article,.executive article.focus,.personnel section{padding:14px}
+.pc-content button,.people-chips button,.executive button{border-radius:4px;color:#794357;background:#f8eaf0;font-size:12px;padding:8px 10px}
+.pc-content .desk-row,.hr-line{background:transparent;border-bottom:1px solid var(--line);padding:12px 0}
+.pc-content h3,.pc-content p,.pc-content label,.executive small,.activity p,.scene-hint{font-size:12px}
+.pc-content strong,.executive p{font-size:13px}
+.executive h2{font-size:18px;line-height:1.4;letter-spacing:-.5px}
+.personnel label,.hr-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0}
+.personnel input,.personnel select{font:inherit;font-size:14px;min-width:64px;width:70px;flex:1;padding:8px;border:1px solid #dcc4ce;border-radius:4px;color:var(--ink);background:white}
+.personnel label button,.hr-line button{margin:0 0 0 auto}
+.personnel .hr-confirm,.personnel [role=status]:not(:empty){padding:12px;background:var(--wash);border-left:3px solid var(--action);margin-top:8px}
+.personnel section{background:var(--panel)!important}
+.app button:hover:not(:disabled){filter:brightness(.94)}
+.app :focus-visible{outline:3px solid #b65d80;outline-offset:1px}
+.desk-wide .business-pc .desk-nav{background:#fcf5f7}
+.desk-wide .desk-nav button:nth-child(11){border:0;margin:0}
+.desk-wide .desk-nav button:nth-child(12){border-top:1px solid #e7d6de;margin-top:8px}
+@media(max-width:950px){.workspace{height:auto}.page-heading{flex-wrap:wrap;gap:8px;padding:10px 14px}.command-strip{order:3;width:100%}.command-strip time{padding:0 8px;border:0;margin-right:auto}.app{padding:0 8px 8px}.page-heading{margin:0 -8px 8px}.command-strip button{font-size:12px;padding:8px}.day-control{gap:4px}.floor-bar button{font-size:11px}.side-panel{height:740px;max-height:none}.side-panel.desk-wide{height:auto}}
+@media(max-width:420px){.page-heading h1{font-size:15px}.page-heading .primary{padding:8px}.business-pc .desk-nav button:nth-child(n){font-size:11px}.command-strip time{font-size:12px}.pc-content{padding:10px}}
+.floor-bar button[aria-pressed=false],.playback,.expanded-floor-nav,.count-tag,.people-chips button,.employee-list button:hover,.room-chips>div{background:#f6edf1;color:#694554}
+.notice p,.building-caption span,.scene-hint,.meeting-state,.person-pop small,.activity time,.employee-list small{color:#745966}
+.playback button:not(.chosen){background:transparent;color:#643d50}
+.business-pc .desk-nav button:hover,.pc-content button:not(.primary):hover{background:#f3dce5;box-shadow:none}
+.pc-content .personnel button:disabled{opacity:.64}
+@media(max-width:759px){.desk-wide .desk-nav button:nth-child(12){border:0;margin:0}}

@@ -1,0 +1,32 @@
+﻿.business-pc .desk-nav{grid-template-columns:repeat(5,minmax(0,1fr));padding:6px;max-height:35%;overflow:auto}
+.business-pc .desk-nav button:nth-child(n){grid-column:auto;font-size:12px;font-weight:600;padding:10px 0;white-space:normal}
+.desk-nav em{font:600 10px system-ui;color:white;background:#a5466a;padding:2px 4px;border-radius:12px;margin-left:2px}
+.business-pc>header button{background:#ffffff20;border-radius:7px;font-size:12px;padding:6px 9px}
+.desk-alert{padding:10px;background:#fff0df;color:#794a26;font-size:12px}
+.executive{color:#493846;word-break:keep-all;overflow-wrap:anywhere}
+.executive h2{font-size:17px;letter-spacing:-.5px;margin:6px 0 14px;line-height:1.45}
+.executive small,.executive h3{font-size:12px;color:#875472}
+.executive p{font-size:13px;color:#72596b;margin:6px 0 12px}
+.executive article{background:#fff;padding:16px;border-radius:14px}
+.executive article.focus{background:linear-gradient(125deg,#fff3f6,#f6effa)}
+.executive button{font-size:12px;padding:9px 12px;border-radius:8px}
+.executive button.primary{background:#854668;color:white}
+.executive .desk-row{margin:0;display:flex;width:100%;align-items:center;gap:9px;font-size:13px;text-align:left;padding:14px 1px;background:transparent;border-bottom:1px solid #f0e6eb;border-radius:0}
+.executive .desk-row small{margin-left:auto;flex-shrink:0}
+.executive button:hover,.business-pc .desk-nav button:hover{filter:brightness(.96);box-shadow:inset 0 0 0 1px #ad789b}
+.side-panel.desk-wide{position:fixed;inset:4vh 5vw;z-index:500;height:auto;width:auto;max-height:none;background:#fffdfe;box-shadow:0 0 0 100vmax #30223580;border-radius:18px}
+.desk-wide .activity{display:none}
+@media(min-width:760px){
+.desk-wide .business-pc{display:grid;grid-template-columns:180px 1fr;grid-template-rows:auto minmax(0,1fr);flex:1}
+.desk-wide .business-pc>header{grid-column:1/-1}
+.desk-wide .business-pc .desk-nav{display:flex;flex-direction:column;max-height:none;gap:3px;padding:14px}
+.desk-wide .business-pc .desk-nav button{flex:none;text-align:left;padding:10px 14px;font-size:14px}
+.desk-wide .desk-nav button:nth-child(11){border-top:1px solid #dcc8d5;margin-top:8px}
+.desk-wide .pc-content{padding:30px max(30px,calc((100% - 720px)/2));max-height:none}
+.desk-wide .executive h2{font-size:21px}
+.desk-wide .executive p,.desk-wide .executive button{font-size:14px}
+.desk-wide .directory-section{position:absolute;inset:68px 0 0 180px;background:#fff;overflow:auto}
+.desk-wide .desk-alert{position:absolute;bottom:18px;right:18px;border-radius:12px;z-index:2}
+}
+@media(max-width:759px){.side-panel.desk-wide{inset:1vh 2vw}.desk-wide .desk-nav{max-height:30%}}
+@media(max-width:759px){.desk-wide.directory-active .business-pc{flex:0 0 auto}.desk-wide.directory-active .desk-nav{max-height:24vh}}

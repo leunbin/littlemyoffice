@@ -79,3 +79,5 @@
 .transport-cars>div{display:flex;flex-direction:column;gap:5px;padding:10px;border:1px solid #dbe1d6;border-radius:7px;background:#fffefa}
 .transport-cars strong{display:flex;justify-content:space-between;font-size:12px;color:#516354}
 .transport-cars span{font-size:11px;color:#617265}.transport-cars small{font-size:10px;color:#879185}
+.business-pc nav{grid-template-columns:repeat(6,minmax(0,1fr))}
+.business-pc nav button:nth-child(-n+3){grid-column:span 2;font-size:13px;font-weight:700}

@@ -129,3 +129,89 @@ test('basement cafeteria serves every employee at 12:30 and restores their work'
  assert.equal(restored.lunch.status,'done');
  assert.ok(restored.employees.every(e=>e.assignment!=='lunch'));
 });
+
+test('morning arrivals and post-lunch client appointment',()=>{
+ for(const dt of [.1,.4]){
+  const s=createSimulation(()=>.4);
+  startDay(s);
+  while(s.time<0)tick(s,dt);
+  for(const e of s.employees.filter(e=>!e.cafe)){
+   assert.ok(e.visible&&!e.state.startsWith('출근'),e.name+' '+e.state);
+   if(!e.cafeteria)assert.equal(e.floor,e.homeFloor);
+  }
+  const client=s.clientMeetings[0];
+  assert.equal(client.at,600);
+  while(s.time<1000&&client.status!=='완료'){
+   tick(s,dt);
+   if(s.lunch?.status!=='done')assert.equal(client.visitors.length,0);
+  }
+  assert.equal(client.status,'완료');
+  assert.ok(client.finishedAt>client.started&&client.started>=s.lunch.ended);
+  assert.ok(s.schedule.some(m=>m.notes?.length));
+ }
+});
+
+test('executive decisions create employee work, revised contracts and a single payment',async()=>{
+ const {decide,delegate}=await import('./simulation.js');
+ const s=createSimulation(()=>.4);
+ startDay(s);
+ const until=fn=>{for(let i=0;i<10000&&!fn();i++)tick(s,.2);assert.ok(fn())};
+ until(()=>s.office.requests.length);
+ decide(s,s.office.requests[0],'승인');
+ delegate(s,'check-call','대표실 면담',2,'call');
+ until(()=>s.office.requests.some(r=>r.kind==='sale'));
+ assert.ok(s.office.jobs.find(j=>j.id==='check-call').done);
+ assert.ok(s.deliveries.some(d=>d.id.startsWith('order-')));
+ const sale=s.office.requests.find(r=>r.kind==='sale');
+ decide(s,sale,'재협상');
+ until(()=>s.office.requests.some(r=>r.amount===2280));
+ const revised=s.office.requests.find(r=>r.amount===2280);
+ decide(s,revised,'승인');
+ decide(s,revised,'승인');
+ until(()=>s.office.jobs.some(j=>j.project));
+ const storage={setItem(k,v){this.v=v},getItem(){return this.v}};
+ saveSimulation(s,storage);
+ const saved=loadSimulation(storage);
+ assert.equal(saved.office.jobs.filter(j=>j.project).length,1);
+ const p=saved.projects.find(p=>p.id===saved.office.jobs.find(j=>j.project).project.id);
+ p.stage=p.teams.length;
+ tick(saved,.2);tick(saved,.2);
+ assert.equal(saved.office.ledger.filter(l=>l.amount===2280).length,1);
+});
+
+test('targeted interview, onboarding, pay, promotion and bonus survive reload',async()=>{
+ const {executiveOffice,decide}=await import('./simulation.js');
+ const {personnelAction,grade,salary,expectation,cash,occupied}=await import('./personnel.js');
+ const s=createSimulation(()=>.4);
+ executiveOffice(s).recruit=2;
+ startDay(s);
+ assert.equal(s.interviews[0].dept,2);
+ const until=fn=>{for(let i=0;i<8000&&!fn();i++)tick(s,.2);assert.ok(fn())};
+ until(()=>s.office.requests.some(r=>r.target===2));
+ const r=s.office.requests.find(r=>r.target===2);
+ decide(s,r,'승인');
+ assert.ok(occupied(s,2));
+ until(()=>r.ready);
+ endDay(s);until(()=>s.mode==='idle');startDay(s);
+ const e=s.employees.find(e=>e.newHire);
+ assert.equal(e.name,r.candidate);
+ until(()=>s.time>=0);
+ assert.ok(e.visible);
+ personnelAction(s,e,'promote');
+ assert.equal(grade(e),1);
+ const base=salary(e);
+ personnelAction(s,e,'raise',base+1);
+ assert.equal(salary(e),base);
+ const target=expectation(e);
+ personnelAction(s,e,'raise',target);
+ assert.equal(salary(e),target);
+ const prior=cash(s.office);
+ personnelAction(s,e,'bonus',100);personnelAction(s,e,'bonus',100);
+ assert.equal(cash(s.office),prior-100);
+ const storage={setItem(k,v){this.v=v},getItem(){return this.v}};
+ saveSimulation(s,storage);
+ const saved=loadSimulation(storage);
+ assert.equal(saved.employees.find(x=>x.newHire).salary,target);
+ assert.equal(saved.employees.length,s.employees.length);
+ until(()=>s.schedule.find(m=>m.dept===2).status==='done');
+});

@@ -981,6 +981,14 @@ export function createOffice(canvas,sim,onSelect){
   function resize(){const r=canvas.parentElement.getBoundingClientRect();renderer.setSize(r.width,r.height,false);camera.aspect=r.width/r.height;camera.updateProjectionMatrix();}
   const observer=new ResizeObserver(resize);observer.observe(canvas.parentElement);resize();
   return {render(time){
+    for(const e of sim.employees)if(e.newHire&&!avatars.some(a=>a.employee===e)){
+      const first=scene.children.length;
+      desk(...e.home,DEPTS[e.dept].color,e.facing);
+      const objects=scene.children.slice(first);
+      objects.forEach(o=>o.userData.floorBaseY=o.position.y);
+      departmentObjects.push({floor:e.homeFloor,objects});
+      avatars.push(makeAvatar(e));
+    }
     for(const e of sim.visitors)if(!avatars.some(a=>a.employee===e))avatars.push(makeAvatar(e));
     for(let i=avatars.length-1;i>=0;i--)if(!sim.employees.includes(avatars[i].employee)&&!sim.visitors.includes(avatars[i].employee)){const removed=avatars.splice(i,1)[0];scene.remove(removed.group);removed.group.traverse(o=>{o.geometry?.dispose();if(o.material?.map){o.material.map.dispose();o.material.dispose();}});}
     const overview=!!sim.buildingOverview;
